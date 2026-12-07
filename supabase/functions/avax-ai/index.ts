@@ -479,49 +479,73 @@ Deno.serve(async (req) => {
       );
     }
 
+    let lastAiError = '';
+
     async function callWithFallback(msgs: any[], maxTokens: number): Promise<string> {
       for (const keyEntry of keyChain) {
         const model = getTextModel(keyEntry.provider);
         const apiUrl = `${getApiBaseUrl(keyEntry.provider)}/chat/completions`;
         const keyStart = Date.now();
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 30000);
 
         try {
           const res = await fetch(apiUrl, {
             method: 'POST',
             headers: buildHeaders(keyEntry.provider, keyEntry.key),
+            signal: controller.signal,
             body: JSON.stringify({ model, messages: msgs, temperature: 0.3, max_tokens: maxTokens }),
           });
           const keyLatency = Date.now() - keyStart;
 
           if (res.ok) {
-            const data = await res.json();
-            const candidate = data.choices?.[0]?.message?.content ?? '';
+            const data = await res.json().catch(() => ({}));
+            const rawContent = data?.choices?.[0]?.message?.content;
+            const candidate = typeof rawContent === 'string'
+              ? rawContent.trim()
+              : Array.isArray(rawContent)
+                ? rawContent.map((part: any) => typeof part === 'string' ? part : (part?.text || '')).join('\n').trim()
+                : '';
+
             if (candidate) {
               logUsage(supabaseAdmin, {
                 task_type: 'text', feature: 'avax-ai',
                 key_label: keyEntry.label, key_id: keyEntry.id, provider: keyEntry.provider,
                 success: true, latency_ms: keyLatency,
               });
-              console.log(`avax-ai: ✅ [${keyEntry.label}] model=${model} ${keyLatency}ms`);
+              console.log(`avax-ai: success [${keyEntry.label}] model=${model} ${keyLatency}ms`);
               return candidate;
             }
+
+            lastAiError = `${keyEntry.provider} returned an empty or unsupported response format.`;
           } else {
             const errTxt = await res.text().catch(() => '');
-            console.warn(`avax-ai: ❌ [${keyEntry.label}] HTTP ${res.status} — trying next`, errTxt.slice(0, 100));
+            let providerMessage = errTxt;
+            try {
+              const parsed = JSON.parse(errTxt);
+              providerMessage = parsed?.error?.message || parsed?.message || errTxt;
+            } catch { /* retain response text */ }
+            lastAiError = `${keyEntry.provider} HTTP ${res.status}: ${String(providerMessage).slice(0, 240)}`;
+            console.warn(`avax-ai: [${keyEntry.label}] ${lastAiError}; trying next key`);
             logUsage(supabaseAdmin, {
               task_type: 'text', feature: 'avax-ai',
               key_label: keyEntry.label, key_id: keyEntry.id, provider: keyEntry.provider,
               success: false, latency_ms: keyLatency,
-              error_msg: `HTTP ${res.status}: ${errTxt.slice(0, 100)}`,
+              error_msg: lastAiError.slice(0, 100),
             });
           }
         } catch (netErr) {
-          console.warn(`avax-ai: ❌ [${keyEntry.label}] network error — trying next`, String(netErr));
+          lastAiError = controller.signal.aborted
+            ? `${keyEntry.provider} request timed out after 30 seconds.`
+            : `${keyEntry.provider} network error: ${String(netErr).slice(0, 180)}`;
+          console.warn(`avax-ai: [${keyEntry.label}] ${lastAiError}; trying next key`);
           logUsage(supabaseAdmin, {
             task_type: 'text', feature: 'avax-ai',
             key_label: keyEntry.label, key_id: keyEntry.id, provider: keyEntry.provider,
-            success: false, error_msg: String(netErr).slice(0, 100),
+            success: false, error_msg: lastAiError.slice(0, 100),
           });
+        } finally {
+          clearTimeout(timeoutId);
         }
       }
       return '';
@@ -542,6 +566,7 @@ Deno.serve(async (req) => {
             { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
           );
         }
+        console.warn('avax-ai: custom intro generation failed:', lastAiError);
       }
       return new Response(
         JSON.stringify({ text: persona.intro, isIntro: true }),
@@ -549,15 +574,47 @@ Deno.serve(async (req) => {
       );
     }
 
+    // Accept only chat roles and plain text from the client. Never allow a client
+    // to inject a system/developer message or send an unbounded conversation.
+    if (!Array.isArray(messages)) {
+      return new Response(
+        JSON.stringify({ error: 'messages must be an array' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const safeMessages = messages
+      .filter((message: any) =>
+        message &&
+        (message.role === 'user' || message.role === 'assistant') &&
+        typeof message.content === 'string' &&
+        message.content.trim().length > 0
+      )
+      .slice(-20)
+      .map((message: any) => ({
+        role: message.role,
+        content: message.content.trim().slice(0, 12000),
+      }));
+
+    if (safeMessages.length === 0) {
+      return new Response(
+        JSON.stringify({ error: 'Please enter a message before sending.' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     const text = await callWithFallback(
-      [{ role: 'system', content: effectiveSystemPrompt }, ...messages.slice(-20)],
-      800
+      [{ role: 'system', content: effectiveSystemPrompt }, ...safeMessages],
+      1000
     );
 
     if (!text) {
       return new Response(
-        JSON.stringify({ error: 'All AI keys failed. Please update your Groq key in Admin → API Keys (must start with gsk_).' }),
-        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        JSON.stringify({
+          error: 'AI providers could not generate a response. Check the configured API key, provider quota, and model access.',
+          details: lastAiError || 'No provider returned usable text.',
+        }),
+        { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
