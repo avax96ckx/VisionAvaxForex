@@ -120,10 +120,42 @@ export function getPublicUrl(bucket: string, path: string): string {
   return data.publicUrl;
 }
 
-export function openWhatsApp(number: string, message: string) {
-  const clean = number.replace(/\D/g, '');
-  const encoded = encodeURIComponent(message);
-  window.open(`https://wa.me/${clean}?text=${encoded}`, '_blank');
+/**
+ * Always resolve the current support number from site_settings at click time.
+ * The supplied number is only a fallback for an unavailable/empty setting.
+ * Open a blank tab synchronously so browser popup blockers do not block the
+ * redirect while the latest number is being fetched.
+ */
+export async function openWhatsApp(fallbackNumber: string, message: string) {
+  const popup = window.open('about:blank', '_blank');
+
+  try {
+    const { data, error } = await supabase
+      .from('site_settings')
+      .select('whatsapp_number')
+      .eq('id', 'main')
+      .maybeSingle();
+
+    const configuredNumber = !error && data?.whatsapp_number
+      ? String(data.whatsapp_number)
+      : fallbackNumber || WHATSAPP_NUMBER;
+    const clean = configuredNumber.replace(/\D/g, '');
+
+    if (clean.length < 8 || clean.length > 15) {
+      throw new Error('The configured WhatsApp number is invalid. Ask the admin to update it in Contact & Payment Info.');
+    }
+
+    const url = `https://wa.me/${clean}?text=${encodeURIComponent(message)}`;
+    if (popup && !popup.closed) {
+      popup.location.replace(url);
+    } else {
+      window.location.assign(url);
+    }
+  } catch (err) {
+    if (popup && !popup.closed) popup.close();
+    console.error('Unable to open the configured WhatsApp contact:', err);
+    window.alert(err instanceof Error ? err.message : 'Unable to open WhatsApp. Please try again.');
+  }
 }
 
 export function isVIPActive(profile: { is_vip: boolean; vip_expires_at?: string | null }): boolean {
