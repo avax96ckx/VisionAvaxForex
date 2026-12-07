@@ -73,15 +73,38 @@ export default function AdminSettings() {
   }
 
   async function saveContact() {
+    const rawWhatsApp = whatsapp.trim();
+    const digits = rawWhatsApp.replace(/\D/g, '');
+    const normalizedWhatsApp = digits.length === 10 && digits.startsWith('0')
+      ? `255${digits.slice(1)}`
+      : digits.length === 9
+        ? `255${digits}`
+        : digits;
+
+    if (normalizedWhatsApp.length < 8 || normalizedWhatsApp.length > 15) {
+      toast.error('Enter a valid WhatsApp number with country code, e.g. +2557XXXXXXXX.');
+      return;
+    }
+
     setSaving(true);
-    const { error } = await supabase.from('site_settings').update({
-      whatsapp_number: whatsapp,
-      payment_name: paymentName,
-      payment_number: paymentNumber,
-      payment_network: paymentNetwork,
-    } as any).eq('id', 'main');
-    if (error) { toast.error(`Save failed: ${error.message}`); } else { toast.success('Contact info saved!'); }
-    setSaving(false);
+    try {
+      const { data, error } = await supabase.from('site_settings').update({
+        whatsapp_number: `+${normalizedWhatsApp}`,
+        payment_name: paymentName.trim(),
+        payment_number: paymentNumber.trim(),
+        payment_network: paymentNetwork,
+      } as any).eq('id', 'main').select('whatsapp_number').single();
+
+      if (error) throw error;
+      if (!data?.whatsapp_number) throw new Error('The WhatsApp number was not confirmed as saved.');
+
+      setWhatsapp(String(data.whatsapp_number));
+      toast.success('Contact info saved. The new WhatsApp number will now be used throughout the app.');
+    } catch (err: any) {
+      toast.error(`Save failed: ${err?.message || 'Unable to save contact information'}`);
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function savePlans() {
@@ -362,7 +385,8 @@ export default function AdminSettings() {
         <div className="space-y-3">
           <div>
             <label className="text-xs text-muted-foreground mb-1.5 block font-medium">WhatsApp Number</label>
-            <input className="w-full bg-muted border border-border rounded-xl px-3 py-2.5 text-foreground text-sm outline-none focus:border-primary transition-all" value={whatsapp} onChange={e => setWhatsapp(e.target.value)} placeholder="+255746715235" />
+            <input className="w-full bg-muted border border-border rounded-xl px-3 py-2.5 text-foreground text-sm outline-none focus:border-primary transition-all" value={whatsapp} onChange={e => setWhatsapp(e.target.value)} placeholder="+2557XXXXXXXX" type="tel" autoComplete="tel" />
+            <p className="text-[10px] text-muted-foreground mt-1">This is the single support WhatsApp number used by the floating button, Help & Support, Live Agent, VIP payment messages and course payment messages. Include the country code (e.g. +255).</p>
           </div>
           <div>
             <label className="text-xs text-muted-foreground mb-1.5 block font-medium">Payment Recipient Name</label>
