@@ -69,6 +69,10 @@ export function validateKeyForProvider(
 
   const normalizedProvider = (provider || '').toLowerCase();
 
+  if (normalizedProvider !== 'openrouter' && normalizedProvider !== 'groq') {
+    return `Unsupported AI provider "${provider}". Use Groq or OpenRouter.`;
+  }
+
   if (normalizedProvider === 'openrouter') {
     if (!k.startsWith('sk-or-v1-')) {
       const detected = detectKeyProvider(k);

@@ -306,26 +306,43 @@ function AVAXAIChat({
     supabase.functions.invoke('avax-ai', {
       body: { aiId, messages: [{ role: 'user', content: pendingUserMessage }] }
     }).then(({ data, error }) => {
-      stopTickSound();
-      playChimeSound();
+      const reply = data?.text || data?.error || error?.message || 'AI haijatoa jibu. Tafadhali jaribu tena.';
       setMessages(prev => [...prev, {
         role: 'assistant',
-        content: error || !data?.text ? '⚠️ Connection error. Please try again.' : data.text,
+        content: reply,
         id: (Date.now() + 1).toString(),
       }]);
+    }).catch((err: any) => {
+      setMessages(prev => [...prev, {
+        role: 'assistant',
+        content: err?.message || 'Imeshindikana kuwasiliana na AI. Angalia internet kisha jaribu tena.',
+        id: (Date.now() + 1).toString(),
+      }]);
+    }).finally(() => {
+      stopTickSound();
+      playChimeSound();
       setLoading(false);
     });
   }, [pendingUserMessage]);
 
   async function loadIntro() {
     setLoading(true);
-    const { data, error } = await supabase.functions.invoke('avax-ai', { body: { aiId, messages: [] } });
-    setMessages([{
-      role: 'assistant',
-      content: error || !data?.text ? `Hello! I am ${aiName}. How can I help you today?` : data.text,
-      id: Date.now().toString(),
-    }]);
-    setLoading(false);
+    try {
+      const { data, error } = await supabase.functions.invoke('avax-ai', { body: { aiId, messages: [] } });
+      setMessages([{
+        role: 'assistant',
+        content: data?.text || data?.error || error?.message || `Hello! I am ${aiName}. How can I help you today?`,
+        id: Date.now().toString(),
+      }]);
+    } catch (err: any) {
+      setMessages([{
+        role: 'assistant',
+        content: err?.message || `Hello! I am ${aiName}. How can I help you today?`,
+        id: Date.now().toString(),
+      }]);
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -344,18 +361,27 @@ function AVAXAIChat({
     setLoading(true);
     startTickSound();
 
-    const { data, error } = await supabase.functions.invoke('avax-ai', {
-      body: { aiId, messages: updated.map(m => ({ role: m.role, content: m.content })) }
-    });
+    try {
+      const { data, error } = await supabase.functions.invoke('avax-ai', {
+        body: { aiId, messages: updated.map(m => ({ role: m.role, content: m.content })) }
+      });
 
-    stopTickSound();
-    playChimeSound();
-    setMessages(prev => [...prev, {
-      role: 'assistant',
-      content: error || !data?.text ? '⚠️ Connection error. Please try again.' : data.text,
-      id: Date.now().toString(),
-    }]);
-    setLoading(false);
+      setMessages(prev => [...prev, {
+        role: 'assistant',
+        content: data?.text || data?.error || error?.message || 'AI haijatoa jibu. Tafadhali jaribu tena.',
+        id: Date.now().toString(),
+      }]);
+    } catch (err: any) {
+      setMessages(prev => [...prev, {
+        role: 'assistant',
+        content: err?.message || 'Imeshindikana kuwasiliana na AI. Angalia internet kisha jaribu tena.',
+        id: Date.now().toString(),
+      }]);
+    } finally {
+      stopTickSound();
+      playChimeSound();
+      setLoading(false);
+    }
   }
 
   function clearChat() {
