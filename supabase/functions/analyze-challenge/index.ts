@@ -151,7 +151,12 @@ For pips calculation:
 
           if (response.ok) {
             const aiData = await response.json();
-            const content = aiData.choices?.[0]?.message?.content || '';
+            const rawContent = aiData.choices?.[0]?.message?.content || '';
+            const content = typeof rawContent === 'string'
+              ? rawContent
+              : Array.isArray(rawContent)
+                ? rawContent.map((part: any) => typeof part === 'string' ? part : (part?.text || '')).join('\n')
+                : '';
             let parsedResult: any = null;
             try {
               const jsonMatch = content.match(/\{[\s\S]*\}/);
