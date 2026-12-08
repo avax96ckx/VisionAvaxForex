@@ -181,7 +181,7 @@ function BackgroundPoller() {
         let activeConversationId: string | null = null;
         try {
           const activeChat = JSON.parse(localStorage.getItem('vaf_active_dm_conversation') || 'null');
-          if (activeChat?.id && Date.now() - Number(activeChat.updatedAt) < 10000) activeConversationId = activeChat.id;
+          if (activeChat?.id && activeChat.focused === true && Date.now() - Number(activeChat.updatedAt) < 10000) activeConversationId = activeChat.id;
         } catch {}
         if (activeConversationId === msg.conversation_id) return;
         const { data: sender } = await supabase.from('user_profiles').select('username,name').eq('id', msg.sender_id).maybeSingle();
@@ -212,6 +212,74 @@ function BackgroundPoller() {
   return null;
 }
 
+// Keep the browser tab title and supported installed-app badge in sync with unread DMs.
+function UnreadAppBadge() {
+  const { user } = useAuth();
+
+  useEffect(() => {
+    const baseTitle = document.title.replace(/^\(\d+\+?\)\s*/, '') || 'VISION AVAX FOREX';
+    const appNavigator = navigator as Navigator & {
+      setAppBadge?: (count?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    let alive = true;
+
+    const refresh = async () => {
+      if (!user) {
+        document.title = baseTitle;
+        void appNavigator.clearAppBadge?.().catch(() => {});
+        return;
+      }
+      const { data: conversations, error: conversationError } = await supabase.from('conversations')
+        .select('id,participant_one,participant_two,participant_one_hidden,participant_two_hidden')
+        .or('participant_one.eq.' + user.id + ',participant_two.eq.' + user.id);
+      if (!alive || conversationError) return;
+      const visibleIds = (conversations || [])
+        .filter(c => c.participant_one === user.id ? !c.participant_one_hidden : !c.participant_two_hidden)
+        .map(c => c.id);
+      let unread = 0;
+      if (visibleIds.length) {
+        const result = await supabase.from('direct_messages')
+          .select('id', { count: 'exact', head: true })
+          .in('conversation_id', visibleIds)
+          .neq('sender_id', user.id)
+          .eq('is_read', false)
+          .eq('is_deleted', false);
+        if (result.error) return;
+        unread = result.count || 0;
+      }
+      if (!alive) return;
+      document.title = unread > 0 ? '(' + (unread > 99 ? '99+' : unread) + ') ' + baseTitle : baseTitle;
+      if (unread > 0) void appNavigator.setAppBadge?.(unread).catch(() => {});
+      else void appNavigator.clearAppBadge?.().catch(() => {});
+    };
+
+    if (!user) {
+      document.title = baseTitle;
+      void appNavigator.clearAppBadge?.().catch(() => {});
+      return;
+    }
+    void refresh();
+    const channel = supabase.channel('browser-unread-badge:' + user.id)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'direct_messages' }, () => { void refresh(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, () => { void refresh(); })
+      .subscribe();
+    const onFocus = () => { void refresh(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      alive = false;
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisible);
+      void supabase.removeChannel(channel);
+      document.title = baseTitle;
+    };
+  }, [user?.id]);
+
+  return null;
+}
+
 function NotificationBannerWrapper() {
   const { user } = useAuth();
   const [showBanner, setShowBanner] = useState(false);
@@ -233,6 +301,7 @@ function AppLayout() {
   return (
     <div className="min-h-screen bg-background">
       <BackgroundPoller />
+      <UnreadAppBadge />
       <GlobalCallListener />
       <NotificationBannerWrapper />
       <Header />
