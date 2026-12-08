@@ -171,11 +171,14 @@ ${customInstructions ? `\n## CUSTOM INSTRUCTIONS:\n${customInstructions}\n` : ''
     const model = getTextModel(keyEntry.provider);
     const apiUrl = `${getApiBaseUrl(keyEntry.provider)}/chat/completions`;
     const keyStart = Date.now();
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
 
     try {
       const aiRes = await fetch(apiUrl, {
         method: 'POST',
         headers: buildHeaders(keyEntry.provider, keyEntry.key),
+        signal: controller.signal,
         body: JSON.stringify({
           model,
           messages: [
@@ -221,7 +224,8 @@ ${customInstructions ? `\n## CUSTOM INSTRUCTIONS:\n${customInstructions}\n` : ''
         });
       }
     } catch (netErr) {
-      console.warn(`live-agent: ❌ [${keyEntry.label}] network error — trying next`, String(netErr));
+      const errorText = controller.signal.aborted ? 'Request timed out after 30 seconds' : String(netErr);
+      console.warn(`live-agent: ❌ [${keyEntry.label}] network error — trying next`, errorText);
       logUsage(supabaseAdmin, {
         task_type: 'text',
         feature: 'live-agent',
@@ -229,8 +233,10 @@ ${customInstructions ? `\n## CUSTOM INSTRUCTIONS:\n${customInstructions}\n` : ''
         key_id: keyEntry.id,
         provider: keyEntry.provider,
         success: false,
-        error_msg: String(netErr).slice(0, 100),
+        error_msg: (controller.signal.aborted ? 'Request timed out after 30 seconds' : String(netErr)).slice(0, 100),
       });
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 
