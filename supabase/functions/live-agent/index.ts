@@ -194,7 +194,12 @@ ${customInstructions ? `\n## CUSTOM INSTRUCTIONS:\n${customInstructions}\n` : ''
 
       if (aiRes.ok) {
         const aiData = await aiRes.json();
-        const candidate = aiData.choices?.[0]?.message?.content ?? '';
+        const rawCandidate = aiData.choices?.[0]?.message?.content ?? '';
+        const candidate = typeof rawCandidate === 'string'
+          ? rawCandidate.trim()
+          : Array.isArray(rawCandidate)
+            ? rawCandidate.map((part: any) => typeof part === 'string' ? part : (part?.text || '')).join('\n').trim()
+            : '';
         if (candidate) {
           rawText = candidate;
           logUsage(supabaseAdmin, {
