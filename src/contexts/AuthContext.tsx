@@ -171,8 +171,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(interval);
   }, [user, fetchProfile]);
 
-  // Realtime Presence is the source of truth for who is currently connected.
-  // The database heartbeat is retained only as a last-seen fallback for offline users.
+  // Realtime Presence provides immediate online/offline state. A DB heartbeat is
+  // maintained as a fallback for sleeping tabs, temporary network loss, and reconnects.
   useEffect(() => {
     if (!user?.id) {
       setOnlineUserIds([]);
@@ -184,42 +184,66 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       config: { private: true, presence: { key: uid } },
     });
 
-    const publishHeartbeat = () => {
-      if (document.visibilityState === 'visible' && navigator.onLine) {
-        void supabase.from('user_profiles').update({
-          is_online: true,
-          last_seen: new Date().toISOString(),
-        }).eq('id', uid);
-      }
+    const refreshOnlineFallback = async () => {
+      const { data, error } = await supabase.from('user_profiles')
+        .select('id')
+        .eq('is_online', true);
+      if (!alive || error || !data) return;
+      const databaseOnlineIds = data.map(row => row.id);
+      const realtimeIds = Object.keys(channel.presenceState());
+      setOnlineUserIds(Array.from(new Set([...realtimeIds, ...databaseOnlineIds])));
+    };
+
+    const publishHeartbeat = async () => {
+      if (!alive || !navigator.onLine) return;
+      const onlineAt = new Date().toISOString();
+      const { error } = await supabase.from('user_profiles').update({
+        is_online: true,
+        last_seen: onlineAt,
+      }).eq('id', uid);
+      if (error) console.warn('Online heartbeat failed:', error.message);
+      await channel.track({
+        user_id: uid,
+        username: user.username,
+        online_at: onlineAt,
+      });
     };
 
     channel.on('presence', { event: 'sync' }, () => {
       if (!alive) return;
-      const state = channel.presenceState();
-      setOnlineUserIds(Object.keys(state));
+      setOnlineUserIds(Object.keys(channel.presenceState()));
     }).subscribe(async status => {
-      if (status === 'SUBSCRIBED' && alive) {
-        await channel.track({
-          user_id: uid,
-          username: user.username,
-          online_at: new Date().toISOString(),
-        });
-        publishHeartbeat();
+      if (!alive) return;
+      if (status === 'SUBSCRIBED') {
+        await publishHeartbeat();
+        await refreshOnlineFallback();
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        setOnlineUserIds(prev => prev.filter(id => id !== uid));
+        void refreshOnlineFallback();
       }
     });
 
-    const heartbeat = window.setInterval(publishHeartbeat, 60000);
-    const onVisible = () => { if (document.visibilityState === 'visible') publishHeartbeat(); };
+    const heartbeat = window.setInterval(() => {
+      if (navigator.onLine) void publishHeartbeat();
+      else setOnlineUserIds(prev => prev.filter(id => id !== uid));
+      void refreshOnlineFallback();
+    }, 30000);
+
+    const onOnline = () => { void publishHeartbeat(); void refreshOnlineFallback(); };
+    const onOffline = () => setOnlineUserIds(prev => prev.filter(id => id !== uid));
+    const onVisible = () => { if (document.visibilityState === 'visible') void publishHeartbeat(); };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
     document.addEventListener('visibilitychange', onVisible);
 
     return () => {
       alive = false;
       window.clearInterval(heartbeat);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
       document.removeEventListener('visibilitychange', onVisible);
       setOnlineUserIds(prev => prev.filter(id => id !== uid));
       void supabase.removeChannel(channel);
-      // Do not force the DB flag offline here: another tab/device may still be online.
-      // Realtime Presence automatically removes disconnected clients; last_seen is the fallback.
     };
   }, [user?.id, user?.username]);
 
