@@ -265,6 +265,8 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typingExpiryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dmChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const lastTypingSentRef = useRef<number>(0);
   const touchStartX = useRef<number>(0);
   const touchMsgId = useRef<string | null>(null);
@@ -294,28 +296,34 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
     if (user) {
       await supabase.rpc('mark_conversation_read', { p_conversation_id: conversationId });
     }
-    const { data: conv } = await supabase.from('conversations').select('participant_one, participant_two, participant_one_typing_at, participant_two_typing_at').eq('id', conversationId).single();
-    if (conv && user) {
-      const isP1 = conv.participant_one === user.id;
-      const otherTypingAt = isP1 ? conv.participant_two_typing_at : conv.participant_one_typing_at;
-      setIsOtherTyping(otherTypingAt ? Date.now() - new Date(otherTypingAt).getTime() < 4000 : false);
-    }
+
   }, [conversationId, user]);
 
   useEffect(() => {
     if (!user || !conversationId) return;
     let alive = true;
-    const channel = supabase.channel('dm:' + conversationId)
+    const channel = supabase.channel('dm:' + conversationId, { config: { private: true } })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'direct_messages', filter: 'conversation_id=eq.' + conversationId }, () => {
         if (alive) void fetchMessages();
       })
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'conversations', filter: 'id=eq.' + conversationId }, () => {
-        if (alive) void fetchMessages();
+      .on('broadcast', { event: 'typing' }, ({ payload }) => {
+        if (!alive || payload?.user_id === user.id) return;
+        const typing = payload?.is_typing === true;
+        setIsOtherTyping(typing);
+        if (typingExpiryRef.current) clearTimeout(typingExpiryRef.current);
+        if (typing) typingExpiryRef.current = setTimeout(() => setIsOtherTyping(false), 4500);
       })
-      .subscribe(status => { if (status === 'SUBSCRIBED' && alive) void fetchMessages(); });
+      .subscribe(status => {
+        if (status === 'SUBSCRIBED' && alive) {
+          dmChannelRef.current = channel;
+          void fetchMessages();
+        }
+      });
     return () => {
       alive = false;
       if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+      if (typingExpiryRef.current) clearTimeout(typingExpiryRef.current);
+      dmChannelRef.current = null;
       void supabase.removeChannel(channel);
     };
   }, [fetchMessages, user?.id, conversationId]);
@@ -334,16 +342,24 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
   }, [messages.length]);
 
   async function notifyTyping() {
-    if (!user) return;
+    if (!user || !dmChannelRef.current) return;
     const now = Date.now();
-    if (now - lastTypingSentRef.current < 1500) return;
+    if (now - lastTypingSentRef.current < 1200) return;
     lastTypingSentRef.current = now;
-    await supabase.rpc('set_conversation_typing', { p_conversation_id: conversationId, p_is_typing: true });
+    void dmChannelRef.current.send({
+      type: 'broadcast',
+      event: 'typing',
+      payload: { user_id: user.id, is_typing: true },
+    });
   }
 
   async function clearTyping() {
-    if (!user) return;
-    await supabase.rpc('set_conversation_typing', { p_conversation_id: conversationId, p_is_typing: false });
+    if (!user || !dmChannelRef.current) return;
+    void dmChannelRef.current.send({
+      type: 'broadcast',
+      event: 'typing',
+      payload: { user_id: user.id, is_typing: false },
+    });
   }
 
   function handleTextChange(val: string) {
@@ -919,7 +935,6 @@ export default function Messenger() {
     const refresh = () => { if (alive) void fetchConversations(); };
     void fetchConversations();
     const channel = supabase.channel('messenger-inbox:' + user.id)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, refresh)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'direct_messages' }, refresh)
       .subscribe(status => { if (status === 'SUBSCRIBED') refresh(); });
     return () => { alive = false; void supabase.removeChannel(channel); };
