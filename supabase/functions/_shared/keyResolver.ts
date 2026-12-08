@@ -69,8 +69,8 @@ export function validateKeyForProvider(
 
   const normalizedProvider = (provider || '').toLowerCase();
 
-  if (normalizedProvider !== 'openrouter' && normalizedProvider !== 'groq') {
-    return `Unsupported AI provider "${provider}". Use Groq or OpenRouter.`;
+  if (!['openrouter', 'groq', 'gemini'].includes(normalizedProvider)) {
+    return `Unsupported AI provider "${provider}". Use Gemini, Groq or OpenRouter.`;
   }
 
   if (normalizedProvider === 'openrouter') {
@@ -83,6 +83,12 @@ export function validateKeyForProvider(
         `This key appears to be from ${detected}. ` +
         `Get your key from OpenRouter.`
       );
+    }
+  }
+
+  if (normalizedProvider === 'gemini') {
+    if (!k.startsWith('AIza') && !k.startsWith('AQ.')) {
+      return 'Wrong key format for Gemini. Google AI Studio keys usually start with AIza or AQ.';
     }
   }
 
@@ -152,6 +158,7 @@ export function logUsage(
  * apiKeys.ai_routing[featureName]
  *
  * Supported providers:
+ * - gemini (Google AI Studio)
  * - groq
  * - openrouter
  */
@@ -205,12 +212,11 @@ export function resolveKeyChain(
   // ─────────────────────────────────────────────────────────────
 
   const primaryProvider =
-    routedProvider === 'openrouter' ||
-    routedProvider === 'groq'
+    ['openrouter', 'groq', 'gemini'].includes(routedProvider)
       ? routedProvider
       : taskType === 'image'
-        ? 'openrouter'
-        : 'groq';
+        ? (apiKeys.gemini ? 'gemini' : 'openrouter')
+        : (apiKeys.gemini ? 'gemini' : 'groq');
 
   // ─────────────────────────────────────────────────────────────
   // Primary DB key
@@ -427,6 +433,10 @@ export function getApiBaseUrl(
     return 'https://openrouter.ai/api/v1';
   }
 
+  if (normalizedProvider === 'gemini') {
+    return 'https://generativelanguage.googleapis.com/v1beta/openai';
+  }
+
   // Safe fallback
   return 'https://openrouter.ai/api/v1';
 }
@@ -450,7 +460,12 @@ export function getTextModel(
     return 'openai/gpt-oss-20b';
   }
 
-  return 'google/gemini-2.5-flash';
+  if (normalizedProvider === 'gemini') {
+    return 'gemini-3.8-flash';
+  }
+
+  // OpenRouter's free router selects an available free model for each request.
+  return 'openrouter/free';
 }
 
 /**
@@ -472,7 +487,12 @@ export function getVisionModel(
     return 'meta-llama/llama-4-scout-17b-16e-instruct';
   }
 
-  return 'google/gemini-2.5-flash';
+  if (normalizedProvider === 'gemini') {
+    return 'gemini-3.8-flash';
+  }
+
+  // The free router filters for models that accept image input.
+  return 'openrouter/free';
 }
 
 /**
