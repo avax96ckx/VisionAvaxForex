@@ -76,8 +76,8 @@ const PRIMARY_SERVICES = [
 ];
 
 const AI_FEATURES_ROUTING = [
-  { id: 'analyze-signal', name: 'Signal Analysis AI', desc: 'Analyzes chart screenshots', defaultProvider: 'openrouter', icon: '📊' },
-  { id: 'analyze-challenge', name: 'Challenge AI', desc: 'Compares trader submissions', defaultProvider: 'openrouter', icon: '🏆' },
+  { id: 'analyze-signal', name: 'Signal Analysis AI', desc: 'Analyzes chart screenshots', defaultProvider: 'gemini', icon: '📊' },
+  { id: 'analyze-challenge', name: 'Challenge AI', desc: 'Compares trader submissions', defaultProvider: 'gemini', icon: '🏆' },
   { id: 'avax-ai', name: 'AVAX AI Hub', desc: 'All trading education AIs', defaultProvider: 'gemini', icon: '🤖' },
   { id: 'live-agent', name: 'Live Agent AI', desc: 'Customer support & admin AI', defaultProvider: 'gemini', icon: '💬' },
 ];
