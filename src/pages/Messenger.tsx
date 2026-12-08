@@ -374,45 +374,72 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
   }
 
   async function sendMessage() {
-    if ((!text.trim() && selectedFiles.length === 0) || !user || sending) return;
+    const messageText = text.trim();
+    const filesToSend = [...selectedFiles];
+    if ((!messageText && filesToSend.length === 0) || !user || sending) return;
     setSending(true);
-    clearTyping();
+    void clearTyping();
     if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
 
-    if (selectedFiles.length > 0) {
-      setUploadTotal(selectedFiles.length);
-      setUploadProgress(0);
-      const uploadedMedia: { url: string; type: string }[] = [];
-      await Promise.all(selectedFiles.map(async (file, idx) => {
-        const mediaType = file.type.startsWith('video') ? 'video' : 'image';
-        const url = await uploadFile('media', `dm/${Date.now()}_${idx}_${file.name}`, file);
-        uploadedMedia.push({ url, type: mediaType });
-        setUploadProgress(p => p + 1);
-      }));
+    try {
+      let lastMessagePreview = messageText;
+      if (filesToSend.length > 0) {
+        setUploadTotal(filesToSend.length);
+        setUploadProgress(0);
+        const uploadedMedia = await Promise.all(filesToSend.map(async (file, idx) => {
+          const mediaType = file.type.startsWith('video') ? 'video' : 'image';
+          const url = await uploadFile('media', 'dm/' + Date.now() + '_' + idx + '_' + file.name, file);
+          if (!url) throw new Error('Media upload did not return a URL');
+          setUploadProgress(value => value + 1);
+          return { url, type: mediaType };
+        }));
 
-      const base = { conversation_id: conversationId, sender_id: user.id, message: text.trim() || null, reply_to_id: replyTo?.id || null, reply_preview: replyTo ? (replyTo.message || '📎 Media') : null, reply_sender: replyTo ? (otherUser.username || 'Member') : null };
-      if (uploadedMedia.length === 1) {
-        await supabase.from('direct_messages').insert({ ...base, media_url: uploadedMedia[0].url, media_type: uploadedMedia[0].type });
+        const base = {
+          conversation_id: conversationId,
+          sender_id: user.id,
+          message: messageText || null,
+          reply_to_id: replyTo?.id || null,
+          reply_preview: replyTo ? (replyTo.message || '📎 Media') : null,
+          reply_sender: replyTo ? (replyTo.sender_id === user.id ? 'You' : otherUser.username || 'Member') : null,
+        };
+        const insert = uploadedMedia.length === 1
+          ? { ...base, media_url: uploadedMedia[0].url, media_type: uploadedMedia[0].type }
+          : { ...base, media_url: JSON.stringify(uploadedMedia), media_type: 'multi' };
+        const { error } = await supabase.from('direct_messages').insert(insert);
+        if (error) throw error;
+        lastMessagePreview = messageText || (uploadedMedia.length === 1 ? (uploadedMedia[0].type === 'video' ? '🎥 Video' : '📷 Photo') : '📎 ' + uploadedMedia.length + ' attachments');
       } else {
-        await supabase.from('direct_messages').insert({ ...base, media_url: JSON.stringify(uploadedMedia), media_type: 'multi' });
+        const insertData: Record<string, unknown> = {
+          conversation_id: conversationId,
+          sender_id: user.id,
+          message: messageText,
+        };
+        if (replyTo) {
+          insertData.reply_to_id = replyTo.id;
+          insertData.reply_preview = replyTo.message || '📎 Media';
+          insertData.reply_sender = replyTo.sender_id === user.id ? 'You' : otherUser.username || 'Member';
+        }
+        const { error } = await supabase.from('direct_messages').insert(insertData);
+        if (error) throw error;
       }
-      await supabase.from('conversations').update({ last_message: text.trim() || `📷 ${uploadedMedia.length} Photo${uploadedMedia.length > 1 ? 's' : ''}`, last_message_at: new Date().toISOString() }).eq('id', conversationId);
+
+      const { error: conversationError } = await supabase.from('conversations')
+        .update({ last_message: lastMessagePreview, last_message_at: new Date().toISOString() })
+        .eq('id', conversationId);
+      if (conversationError) console.warn('Message sent but inbox preview did not update:', conversationError.message);
+
+      setText('');
+      setReplyTo(null);
+      setSelectedFiles([]);
+      void fetchMessages();
+    } catch (error) {
+      console.error('Messenger send failed:', error);
+      toast.error(error instanceof Error ? error.message : 'Message could not be sent. Please try again.');
+    } finally {
       setUploadProgress(0);
       setUploadTotal(0);
-      setSelectedFiles([]);
+      setSending(false);
     }
-
-    if (text.trim() && selectedFiles.length === 0) {
-      const insertData: Record<string, unknown> = { conversation_id: conversationId, sender_id: user.id, message: text.trim() };
-      if (replyTo) { insertData.reply_to_id = replyTo.id; insertData.reply_preview = replyTo.message || '📎 Media'; insertData.reply_sender = otherUser.username || 'Member'; }
-      await supabase.from('direct_messages').insert(insertData);
-      await supabase.from('conversations').update({ last_message: text.trim(), last_message_at: new Date().toISOString() }).eq('id', conversationId);
-    }
-
-    setText('');
-    setReplyTo(null);
-    setSending(false);
-    fetchMessages();
   }
 
   async function deleteMessage(id: string) {
