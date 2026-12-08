@@ -116,7 +116,7 @@ RULES:
     if (keyChain.length === 0) {
       return new Response(
         JSON.stringify({
-          error: 'No valid OpenRouter API key configured. Go to Admin → API Keys → Save an OpenRouter key (must start with sk-or-v1-). Note: OpenAI, Google, or ElevenLabs keys will NOT work here.',
+          error: 'No configured vision provider key found. Add a Gemini or OpenRouter key in Admin → API Keys.',
         }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
