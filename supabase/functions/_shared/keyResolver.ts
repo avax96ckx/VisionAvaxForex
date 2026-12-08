@@ -354,7 +354,45 @@ export function resolveKeyChain(
   }
 
   // ═════════════════════════════════════════════════════════════
-  // 4. REMAINING BACKUP KEYS
+  // 4. OTHER CONFIGURED PROVIDERS — automatic cross-provider fallback
+  // ═════════════════════════════════════════════════════════════
+
+  const fallbackProviders =
+    taskType === 'image'
+      ? ['gemini', 'openrouter']
+      : ['gemini', 'groq', 'openrouter'];
+
+  for (const fallbackProvider of fallbackProviders) {
+    if (fallbackProvider === primaryProvider) continue;
+
+    const candidates = [
+      {
+        id: `fallback_${fallbackProvider}`,
+        key: String(apiKeys[fallbackProvider] || '').trim(),
+        label: `Fallback ${fallbackProvider}`,
+      },
+      {
+        id: `env_fallback_${fallbackProvider}`,
+        key: String(apiKeys[`_env_${fallbackProvider}`] || '').trim(),
+        label: `Environment fallback ${fallbackProvider}`,
+      },
+    ];
+
+    for (const candidate of candidates) {
+      if (!candidate.key || out.some((entry) => entry.key === candidate.key)) continue;
+      const formatErr = validateKeyForProvider(candidate.key, fallbackProvider);
+      if (formatErr) continue;
+      out.push({
+        id: candidate.id,
+        key: candidate.key,
+        provider: fallbackProvider,
+        label: candidate.label,
+      });
+    }
+  }
+
+  // ═════════════════════════════════════════════════════════════
+  // 5. REMAINING BACKUP KEYS
   // ═════════════════════════════════════════════════════════════
 
   for (const bk of taskBackups) {
