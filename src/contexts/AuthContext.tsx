@@ -180,11 +180,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const uid = user.id;
     let alive = true;
+    let presenceConnected = false;
     const channel = supabase.channel('vaf:online', {
       config: { private: true, presence: { key: uid } },
     });
 
     const refreshOnlineFallback = async () => {
+      if (presenceConnected) return;
       const recentCutoff = new Date(Date.now() - 90000).toISOString();
       const { data, error } = await supabase.from('user_profiles')
         .select('id')
@@ -217,9 +219,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }).subscribe(async status => {
       if (!alive) return;
       if (status === 'SUBSCRIBED') {
+        presenceConnected = true;
         await publishHeartbeat();
-        await refreshOnlineFallback();
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        presenceConnected = false;
         setOnlineUserIds(prev => prev.filter(id => id !== uid));
         void refreshOnlineFallback();
       }
@@ -232,7 +235,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }, 30000);
 
     const onOnline = () => { void publishHeartbeat(); void refreshOnlineFallback(); };
-    const onOffline = () => setOnlineUserIds(prev => prev.filter(id => id !== uid));
+    const onOffline = () => {
+      presenceConnected = false;
+      setOnlineUserIds(prev => prev.filter(id => id !== uid));
+      void refreshOnlineFallback();
+    };
     const onVisible = () => { if (document.visibilityState === 'visible') void publishHeartbeat(); };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
