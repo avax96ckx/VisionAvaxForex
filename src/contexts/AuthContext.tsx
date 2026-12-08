@@ -185,9 +185,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     const refreshOnlineFallback = async () => {
+      const recentCutoff = new Date(Date.now() - 90000).toISOString();
       const { data, error } = await supabase.from('user_profiles')
         .select('id')
-        .eq('is_online', true);
+        .eq('is_online', true)
+        .gt('last_seen', recentCutoff);
       if (!alive || error || !data) return;
       const databaseOnlineIds = data.map(row => row.id);
       const realtimeIds = Object.keys(channel.presenceState());
