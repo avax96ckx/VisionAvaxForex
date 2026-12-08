@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Video, VideoOff, Mic, MicOff, PhoneOff, Users, X, Crown, Wifi, WifiOff } from 'lucide-react';
+import { Video, VideoOff, Mic, MicOff, PhoneOff, Users, X, Crown } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
@@ -226,7 +226,6 @@ function ActiveMeetingRoom({ meeting, onLeave }: { meeting: Meeting; onLeave: ()
   }
   async function leaveMeeting() {
     if (user) {
-      await sendSignal('', 'leave', {});
       const { error } = await supabase.rpc('leave_meeting', { p_meeting_id: meeting.id });
       if (error) toast.error('Could not update meeting participant list');
     }
