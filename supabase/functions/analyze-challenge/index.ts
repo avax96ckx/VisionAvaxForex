@@ -37,7 +37,7 @@ serve(async (req) => {
     const envGeminiKey = (Deno.env.get('GEMINI_API_KEY') || '').trim();
     const dbOpenrouterKey = (settingsForKey?.api_keys?.openrouter || '').trim();
     const dbGroqKey = (settingsForKey?.api_keys?.groq || '').trim();
-    const dbGeminiKey = (settingsData?.api_keys?.gemini || '').trim();
+    const dbGeminiKey = (settingsForKey?.api_keys?.gemini || '').trim();
 
     const apiKeys: Record<string, any> = {
       ...(settingsForKey?.api_keys || {}),
