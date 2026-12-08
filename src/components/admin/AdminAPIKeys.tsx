@@ -464,10 +464,10 @@ export default function AdminAPIKeys() {
     setRunningHealth(true);
     setShowHealth(true);
     const features = [
-      { feature: 'AVAX AI Hub (Text/Groq)', fn: 'avax-ai', body: { aiId: 'forex_basics', messages: [{ role: 'user', content: 'Say OK' }] } },
-      { feature: 'Live Agent (Text/Groq)', fn: 'live-agent', body: { messages: [{ role: 'user', content: 'Hi' }] } },
-      { feature: 'Signal Analysis (Image/OpenRouter)', fn: 'analyze-signal', body: { imageUrl: 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=300', mode: 'setup' } },
-      { feature: 'Challenge AI (Image/OpenRouter)', fn: 'analyze-signal', body: { imageUrl: 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=300', mode: 'result' } },
+      { feature: 'AVAX AI Hub (Text/Gemini + fallback)', fn: 'avax-ai', body: { aiId: 'forex_basics', messages: [{ role: 'user', content: 'Say OK' }] } },
+      { feature: 'Live Agent (Text/Gemini + fallback)', fn: 'live-agent', body: { messages: [{ role: 'user', content: 'Hi' }] } },
+      { feature: 'Signal Analysis (Image/Gemini/OpenRouter)', fn: 'analyze-signal', body: { imageUrl: 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=300', mode: 'setup' } },
+      { feature: 'Challenge AI (Image/Gemini/OpenRouter)', fn: 'analyze-signal', body: { imageUrl: 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=300', mode: 'result' } },
     ];
     setHealthResults(features.map(f => ({ feature: f.feature, status: 'testing' as const })));
     await Promise.all(
@@ -517,15 +517,20 @@ export default function AdminAPIKeys() {
             <p className="text-xs text-muted-foreground">Auto-fallback to backup keys when primary fails. Keys must match correct format.</p>
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           <div className="p-2.5 bg-orange-500/10 border border-orange-500/20 rounded-xl text-center">
             <Zap className="w-4 h-4 text-orange-400 mx-auto mb-1" />
             <p className="text-[10px] font-bold text-orange-400">Groq = Text AI</p>
             <p className="text-[9px] text-muted-foreground">Key starts: gsk_</p>
           </div>
+          <div className="p-2.5 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-center">
+            <Activity className="w-4 h-4 text-emerald-400 mx-auto mb-1" />
+            <p className="text-[10px] font-bold text-emerald-400">Gemini = Text + Vision</p>
+            <p className="text-[9px] text-muted-foreground">AIza... / AQ....</p>
+          </div>
           <div className="p-2.5 bg-blue-500/10 border border-blue-500/20 rounded-xl text-center">
             <Globe className="w-4 h-4 text-blue-400 mx-auto mb-1" />
-            <p className="text-[10px] font-bold text-blue-400">OpenRouter = Image AI</p>
+            <p className="text-[10px] font-bold text-blue-400">OpenRouter = Free Model Router</p>
             <p className="text-[9px] text-muted-foreground">Key starts: sk-or-v1-</p>
           </div>
         </div>
