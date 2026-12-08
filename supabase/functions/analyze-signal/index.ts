@@ -188,7 +188,7 @@ RULES:
       return new Response(
         JSON.stringify({
           error:
-            'All API keys failed. Fix: Go to Admin → API Keys → Save a valid OpenRouter key (must start with sk-or-v1-). Keys from OpenAI, Google, or ElevenLabs will not work with OpenRouter.',
+            'All configured vision providers failed or reached their limits. Add or verify a Google Gemini or OpenRouter key in Admin → API Keys.',
         }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
