@@ -14,7 +14,7 @@ import { FunctionsHttpError } from '@supabase/supabase-js';
 interface BackupKeyEntry {
   id: string;
   label: string;
-  provider: 'openrouter' | 'groq';
+  provider: 'openrouter' | 'groq' | 'gemini';
   task_type: 'image' | 'text';
   key: string;
   created_at: string;
@@ -60,19 +60,26 @@ const PRIMARY_SERVICES = [
     provider: 'groq' as const, placeholder: 'gsk_...', docsUrl: 'https://console.groq.com/keys', docsLabel: 'console.groq.com/keys',
   },
   {
-    id: 'openrouter', name: 'OpenRouter API', taskType: 'image' as const,
-    taskLabel: '📷 Image AI', taskDesc: 'Signal Analysis, Chart Vision, Challenge AI',
-    description: 'Powers all image-based AI: Signal Analysis, Chart Vision (Gemini 2.5 Flash)',
+    id: 'openrouter', name: 'OpenRouter Free Router', taskType: 'image' as const,
+    taskLabel: '📷 Image + Text AI', taskDesc: 'Vision, chart analysis and model fallback',
+    description: 'Uses OpenRouter free models; the openrouter/free router selects a model that supports the request.',
     icon: Globe, color: 'text-blue-400', bgColor: 'rgba(59,130,246,0.15)', accentColor: '#3b82f6',
     provider: 'openrouter' as const, placeholder: 'sk-or-v1-...', docsUrl: 'https://openrouter.ai/keys', docsLabel: 'openrouter.ai/keys',
+  },
+  {
+    id: 'gemini', name: 'Google Gemini API', taskType: 'text' as const,
+    taskLabel: '🧠 Text + Vision AI', taskDesc: 'AVAX AI, Live Agent, chart understanding',
+    description: 'Google AI Studio free tier. Gemini Flash supports text and image input; free-tier quotas apply.',
+    icon: Activity, color: 'text-emerald-400', bgColor: 'rgba(16,185,129,0.15)', accentColor: '#10b981',
+    provider: 'gemini' as const, placeholder: 'AIza... or AQ....', docsUrl: 'https://aistudio.google.com/apikey', docsLabel: 'aistudio.google.com/apikey',
   },
 ];
 
 const AI_FEATURES_ROUTING = [
-  { id: 'analyze-signal', name: 'Signal Analysis AI', desc: 'Analyzes chart screenshots', defaultProvider: 'openrouter', icon: '📊' },
-  { id: 'analyze-challenge', name: 'Challenge AI', desc: 'Compares trader submissions', defaultProvider: 'openrouter', icon: '🏆' },
-  { id: 'avax-ai', name: 'AVAX AI Hub', desc: 'All trading education AIs', defaultProvider: 'groq', icon: '🤖' },
-  { id: 'live-agent', name: 'Live Agent AI', desc: 'Customer support & admin AI', defaultProvider: 'groq', icon: '💬' },
+  { id: 'analyze-signal', name: 'Signal Analysis AI', desc: 'Analyzes chart screenshots', defaultProvider: 'gemini', icon: '📊' },
+  { id: 'analyze-challenge', name: 'Challenge AI', desc: 'Compares trader submissions', defaultProvider: 'gemini', icon: '🏆' },
+  { id: 'avax-ai', name: 'AVAX AI Hub', desc: 'All trading education AIs', defaultProvider: 'gemini', icon: '🤖' },
+  { id: 'live-agent', name: 'Live Agent AI', desc: 'Customer support & admin AI', defaultProvider: 'gemini', icon: '💬' },
 ];
 
 function maskKey(key: string): string {
@@ -86,6 +93,9 @@ function validateKeyFormat(provider: string, key: string): string | null {
   if (!key || key.length < 10) return null;
   if (provider === 'openrouter' && !key.startsWith('sk-or-v1-')) {
     return 'Warning: OpenRouter keys must start with "sk-or-v1-". This key may be from a different provider.';
+  }
+  if (provider === 'gemini' && !key.startsWith('AIza') && !key.startsWith('AQ.')) {
+    return 'Warning: Google Gemini keys usually start with AIza or AQ.';
   }
   if (provider === 'groq' && !key.startsWith('gsk_')) {
     return 'Warning: Groq keys must start with "gsk_". This key may be from a different provider.';
@@ -188,7 +198,7 @@ export default function AdminAPIKeys() {
   const [backupBalances, setBackupBalances] = useState<Record<string, BalanceInfo | null>>({});
   const [checkingBackupBalance, setCheckingBackupBalance] = useState<Record<string, boolean>>({});
   const [showBackupKey, setShowBackupKey] = useState<Record<string, boolean>>({});
-  const [newBackup, setNewBackup] = useState({ label: '', provider: 'openrouter' as 'openrouter' | 'groq', task_type: 'image' as 'image' | 'text', key: '', showKey: false });
+  const [newBackup, setNewBackup] = useState({ label: '', provider: 'openrouter' as 'openrouter' | 'groq' | 'gemini', task_type: 'image' as 'image' | 'text', key: '', showKey: false });
   const [savingBackup, setSavingBackup] = useState(false);
   const [assignments, setAssignments] = useState<Assignments>({ image: 'primary', text: 'primary' });
   const [savingAssignments, setSavingAssignments] = useState(false);
@@ -454,10 +464,10 @@ export default function AdminAPIKeys() {
     setRunningHealth(true);
     setShowHealth(true);
     const features = [
-      { feature: 'AVAX AI Hub (Text/Groq)', fn: 'avax-ai', body: { aiId: 'forex_basics', messages: [{ role: 'user', content: 'Say OK' }] } },
-      { feature: 'Live Agent (Text/Groq)', fn: 'live-agent', body: { messages: [{ role: 'user', content: 'Hi' }] } },
-      { feature: 'Signal Analysis (Image/OpenRouter)', fn: 'analyze-signal', body: { imageUrl: 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=300', mode: 'setup' } },
-      { feature: 'Challenge AI (Image/OpenRouter)', fn: 'analyze-signal', body: { imageUrl: 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=300', mode: 'result' } },
+      { feature: 'AVAX AI Hub (Text/Gemini + fallback)', fn: 'avax-ai', body: { aiId: 'forex_basics', messages: [{ role: 'user', content: 'Say OK' }] } },
+      { feature: 'Live Agent (Text/Gemini + fallback)', fn: 'live-agent', body: { messages: [{ role: 'user', content: 'Hi' }] } },
+      { feature: 'Signal Analysis (Image/Gemini/OpenRouter)', fn: 'analyze-signal', body: { imageUrl: 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=300', mode: 'setup' } },
+      { feature: 'Signal Result Image Analysis (Gemini/OpenRouter)', fn: 'analyze-signal', body: { imageUrl: 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=300', mode: 'result' } },
     ];
     setHealthResults(features.map(f => ({ feature: f.feature, status: 'testing' as const })));
     await Promise.all(
@@ -483,7 +493,7 @@ export default function AdminAPIKeys() {
       })
     );
     setRunningHealth(false);
-    toast.success('Health check complete');
+    toast.success('Health check complete. Challenge AI requires a real published challenge to test.');
   }
 
   const imageBackups = backupKeys.filter(k => k.task_type === 'image');
@@ -507,15 +517,20 @@ export default function AdminAPIKeys() {
             <p className="text-xs text-muted-foreground">Auto-fallback to backup keys when primary fails. Keys must match correct format.</p>
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           <div className="p-2.5 bg-orange-500/10 border border-orange-500/20 rounded-xl text-center">
             <Zap className="w-4 h-4 text-orange-400 mx-auto mb-1" />
             <p className="text-[10px] font-bold text-orange-400">Groq = Text AI</p>
             <p className="text-[9px] text-muted-foreground">Key starts: gsk_</p>
           </div>
+          <div className="p-2.5 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-center">
+            <Activity className="w-4 h-4 text-emerald-400 mx-auto mb-1" />
+            <p className="text-[10px] font-bold text-emerald-400">Gemini = Text + Vision</p>
+            <p className="text-[9px] text-muted-foreground">AIza... / AQ....</p>
+          </div>
           <div className="p-2.5 bg-blue-500/10 border border-blue-500/20 rounded-xl text-center">
             <Globe className="w-4 h-4 text-blue-400 mx-auto mb-1" />
-            <p className="text-[10px] font-bold text-blue-400">OpenRouter = Image AI</p>
+            <p className="text-[10px] font-bold text-blue-400">OpenRouter = Free Model Router</p>
             <p className="text-[9px] text-muted-foreground">Key starts: sk-or-v1-</p>
           </div>
         </div>
@@ -574,12 +589,13 @@ export default function AdminAPIKeys() {
                   </div>
                 </div>
               )}
-              {balance && (svc.provider === 'groq' ? <GroqBalancePanel b={balance} /> : <OpenRouterBalancePanel b={balance} />)}
+              {balance && (svc.provider === 'groq' ? <GroqBalancePanel b={balance} /> : svc.provider === 'openrouter' ? <OpenRouterBalancePanel b={balance} /> : <p className="text-xs text-muted-foreground">Gemini quota and usage are shown in Google AI Studio.</p>)}
               <div>
                 <p className="text-xs text-muted-foreground mb-1.5">
                   Get key from <a href={svc.docsUrl} target="_blank" rel="noreferrer" className="text-primary underline">{svc.docsLabel}</a>
                   {svc.provider === 'openrouter' && <span className="ml-1 text-blue-400">(must start with sk-or-v1-)</span>}
                   {svc.provider === 'groq' && <span className="ml-1 text-orange-400">(must start with gsk_)</span>}
+                  {svc.provider === 'gemini' && <span className="ml-1 text-emerald-400">(AIza... or AQ....)</span>}
                 </p>
                 <div className="relative">
                   <input
@@ -645,7 +661,7 @@ export default function AdminAPIKeys() {
           <div className="p-2.5 bg-purple-500/5 border border-purple-500/15 rounded-xl">
             <p className="text-[10px] text-purple-400 flex items-center gap-1.5">
               <Info className="w-3 h-3" />
-              Default: Image AIs use OpenRouter, Text AIs use Groq. Change here to route any AI to a different provider.
+              Auto selects Gemini when configured, then falls back across Gemini, Groq and OpenRouter for text; image requests use Gemini/OpenRouter.
             </p>
           </div>
           {AI_FEATURES_ROUTING.map(feat => (
@@ -663,6 +679,7 @@ export default function AdminAPIKeys() {
                 <option value="auto">Auto ({feat.defaultProvider})</option>
                 <option value="openrouter">OpenRouter</option>
                 <option value="groq">Groq</option>
+                <option value="gemini">Google Gemini</option>
               </select>
             </div>
           ))}
@@ -682,7 +699,7 @@ export default function AdminAPIKeys() {
             </div>
             <div>
               <p className="font-black text-foreground text-sm">Backup API Keys</p>
-              <p className="text-xs text-muted-foreground">Auto-used when primary key fails. OpenRouter keys: sk-or-v1-... · Groq keys: gsk_...</p>
+              <p className="text-xs text-muted-foreground">Auto-used when primary key fails. Gemini keys: AIza... / AQ.... · Groq: gsk_... · OpenRouter: sk-or-v1-...</p>
             </div>
           </div>
         </div>
@@ -703,12 +720,13 @@ export default function AdminAPIKeys() {
                   className="w-full bg-muted border border-border rounded-xl px-2 py-2 text-foreground text-xs outline-none focus:border-primary"
                   value={newBackup.provider}
                   onChange={e => {
-                    const provider = e.target.value as 'openrouter' | 'groq';
+                    const provider = e.target.value as 'openrouter' | 'groq' | 'gemini';
                     setNewBackup(p => ({ ...p, provider, task_type: provider === 'openrouter' ? 'image' : 'text' }));
                   }}
                 >
                   <option value="openrouter">OpenRouter (Image)</option>
                   <option value="groq">Groq (Text)</option>
+                  <option value="gemini">Google Gemini (Text + Vision)</option>
                 </select>
               </div>
               <div>
@@ -726,7 +744,7 @@ export default function AdminAPIKeys() {
             <div className="relative">
               <input
                 className="w-full bg-muted border border-border rounded-xl px-3 py-2 text-foreground text-sm outline-none focus:border-primary font-mono pr-10"
-                placeholder={newBackup.provider === 'openrouter' ? 'sk-or-v1-...' : 'gsk_...'}
+                placeholder={newBackup.provider === 'openrouter' ? 'sk-or-v1-...' : newBackup.provider === 'gemini' ? 'AIza... or AQ....' : 'gsk_...'}
                 type={newBackup.showKey ? 'text' : 'password'}
                 value={newBackup.key}
                 onChange={e => setNewBackup(p => ({ ...p, key: e.target.value }))}
@@ -780,7 +798,7 @@ export default function AdminAPIKeys() {
                             {bkStatus?.tested && <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${bkStatus.working ? 'bg-green-500/15 text-green-400' : 'bg-red-500/15 text-red-400'}`}>{bkStatus.working ? `✓ ${bkStatus.latency}ms` : '✗ Failed'}</span>}
                           </div>
                           <p className="text-[10px] text-muted-foreground mt-0.5">
-                            {bk.provider === 'openrouter' ? 'OpenRouter' : 'Groq'} · {bk.task_type === 'image' ? '📷 Image' : '📝 Text'} · Fallback #{backupKeys.indexOf(bk) + 1}
+                            {bk.provider === 'openrouter' ? 'OpenRouter' : bk.provider === 'gemini' ? 'Google Gemini' : 'Groq'} · {bk.task_type === 'image' ? '📷 Image' : '📝 Text'} · Fallback #{backupKeys.indexOf(bk) + 1}
                           </p>
                           {fmtWarn && <p className="text-[10px] text-yellow-400 mt-0.5">⚠️ {fmtWarn.split('.')[0]}</p>}
                         </div>
@@ -965,7 +983,12 @@ export default function AdminAPIKeys() {
       </div>
 
       {/* Quick Links */}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-3 gap-3">
+        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer"
+          className="block py-3 text-center rounded-xl text-white text-xs font-bold press"
+          style={{ background: 'linear-gradient(135deg, #f97316, #eab308)' }}>
+          ✨ Get Gemini Key →
+        </a>
         <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer"
           className="block py-3 text-center rounded-xl text-white text-xs font-bold press"
           style={{ background: 'linear-gradient(135deg, #f97316, #eab308)' }}>

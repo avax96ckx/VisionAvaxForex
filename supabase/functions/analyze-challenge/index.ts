@@ -34,15 +34,19 @@ serve(async (req) => {
 
     const envOpenrouterKey = (Deno.env.get('OPENROUTER_API_KEY') || '').trim();
     const envGroqKey = (Deno.env.get('GROQ_API_KEY') || '').trim();
+    const envGeminiKey = (Deno.env.get('GEMINI_API_KEY') || '').trim();
     const dbOpenrouterKey = (settingsForKey?.api_keys?.openrouter || '').trim();
     const dbGroqKey = (settingsForKey?.api_keys?.groq || '').trim();
+    const dbGeminiKey = (settingsForKey?.api_keys?.gemini || '').trim();
 
     const apiKeys: Record<string, any> = {
       ...(settingsForKey?.api_keys || {}),
       openrouter: dbOpenrouterKey || envOpenrouterKey,
       groq: dbGroqKey || envGroqKey,
+      gemini: dbGeminiKey || envGeminiKey,
       _env_openrouter: envOpenrouterKey,
       _env_groq: envGroqKey,
+      _env_gemini: envGeminiKey,
     };
 
     // Get pairs with result images
@@ -80,7 +84,7 @@ serve(async (req) => {
 
     if (keyChain.length === 0) {
       return new Response(
-        JSON.stringify({ error: 'No valid OpenRouter API key configured. Go to Admin → API Keys → Save an OpenRouter key (sk-or-v1-...).' }),
+        JSON.stringify({ error: 'No valid vision provider key configured. Add a Google Gemini or OpenRouter key in Admin → API Keys.' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -115,11 +119,14 @@ For pips calculation:
         const model = getVisionModel(keyEntry.provider);
         const apiUrl = `${getApiBaseUrl(keyEntry.provider)}/chat/completions`;
         const keyStart = Date.now();
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 30000);
 
         try {
           const response = await fetch(apiUrl, {
             method: 'POST',
             headers: buildHeaders(keyEntry.provider, keyEntry.key),
+            signal: controller.signal,
             body: JSON.stringify({
               model,
               messages: [
@@ -144,11 +151,26 @@ For pips calculation:
 
           if (response.ok) {
             const aiData = await response.json();
-            const content = aiData.choices?.[0]?.message?.content || '';
+            const rawContent = aiData.choices?.[0]?.message?.content || '';
+            const content = typeof rawContent === 'string'
+              ? rawContent
+              : Array.isArray(rawContent)
+                ? rawContent.map((part: any) => typeof part === 'string' ? part : (part?.text || '')).join('\n')
+                : '';
+            let parsedResult: any = null;
             try {
-              const jsonMatch = content.match(/\{[^}]+\}/);
-              if (jsonMatch) result = JSON.parse(jsonMatch[0]);
-            } catch { /* use default */ }
+              const jsonMatch = content.match(/\{[\s\S]*\}/);
+              if (jsonMatch) parsedResult = JSON.parse(jsonMatch[0]);
+            } catch { /* try the next provider on invalid JSON */ }
+            if (!parsedResult || typeof parsedResult.is_win !== 'boolean' || !Number.isFinite(Number(parsedResult.pips))) {
+              logUsage(supabase, {
+                task_type: 'image', feature: 'analyze-challenge',
+                key_label: keyEntry.label, key_id: keyEntry.id, provider: keyEntry.provider,
+                success: false, latency_ms: keyLatency, error_msg: 'Empty or invalid JSON response',
+              });
+              continue;
+            }
+            result = { is_win: parsedResult.is_win, pips: Number(parsedResult.pips) };
             logUsage(supabase, {
               task_type: 'image', feature: 'analyze-challenge',
               key_label: keyEntry.label, key_id: keyEntry.id, provider: keyEntry.provider,
@@ -168,17 +190,20 @@ For pips calculation:
             });
           }
         } catch (err) {
-          console.error(`analyze-challenge: ❌ [${keyEntry.label}] error — trying next`, err);
+          const errorText = controller.signal.aborted ? 'Request timed out after 30 seconds' : String(err);
+          console.error(`analyze-challenge: ❌ [${keyEntry.label}] error — trying next`, errorText);
           logUsage(supabase, {
             task_type: 'image', feature: 'analyze-challenge',
             key_label: keyEntry.label, key_id: keyEntry.id, provider: keyEntry.provider,
-            success: false, error_msg: String(err).slice(0, 100),
+            success: false, error_msg: (controller.signal.aborted ? 'Request timed out after 30 seconds' : String(err)).slice(0, 100),
           });
+        } finally {
+          clearTimeout(timeoutId);
         }
       }
 
       if (!submissionProcessed) {
-        console.error(`analyze-challenge: all keys failed for sub ${sub.id}`);
+        console.error(`analyze-challenge: all configured vision providers failed for sub ${sub.id}`);
         continue;
       }
 

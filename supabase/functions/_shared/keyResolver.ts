@@ -69,8 +69,8 @@ export function validateKeyForProvider(
 
   const normalizedProvider = (provider || '').toLowerCase();
 
-  if (normalizedProvider !== 'openrouter' && normalizedProvider !== 'groq') {
-    return `Unsupported AI provider "${provider}". Use Groq or OpenRouter.`;
+  if (!['openrouter', 'groq', 'gemini'].includes(normalizedProvider)) {
+    return `Unsupported AI provider "${provider}". Use Gemini, Groq or OpenRouter.`;
   }
 
   if (normalizedProvider === 'openrouter') {
@@ -83,6 +83,12 @@ export function validateKeyForProvider(
         `This key appears to be from ${detected}. ` +
         `Get your key from OpenRouter.`
       );
+    }
+  }
+
+  if (normalizedProvider === 'gemini') {
+    if (!k.startsWith('AIza') && !k.startsWith('AQ.')) {
+      return 'Wrong key format for Gemini. Google AI Studio keys usually start with AIza or AQ.';
     }
   }
 
@@ -152,6 +158,7 @@ export function logUsage(
  * apiKeys.ai_routing[featureName]
  *
  * Supported providers:
+ * - gemini (Google AI Studio)
  * - groq
  * - openrouter
  */
@@ -205,12 +212,11 @@ export function resolveKeyChain(
   // ─────────────────────────────────────────────────────────────
 
   const primaryProvider =
-    routedProvider === 'openrouter' ||
-    routedProvider === 'groq'
+    ['openrouter', 'groq', 'gemini'].includes(routedProvider)
       ? routedProvider
       : taskType === 'image'
-        ? 'openrouter'
-        : 'groq';
+        ? (apiKeys.gemini ? 'gemini' : 'openrouter')
+        : (apiKeys.gemini ? 'gemini' : 'groq');
 
   // ─────────────────────────────────────────────────────────────
   // Primary DB key
@@ -306,10 +312,7 @@ export function resolveKeyChain(
         id: 'primary',
         key: primaryKey,
         provider: primaryProvider,
-        label:
-          primaryProvider === 'openrouter'
-            ? 'Primary OpenRouter'
-            : 'Primary Groq',
+        label: `Primary ${primaryProvider}`,
       });
     }
   }
@@ -334,10 +337,7 @@ export function resolveKeyChain(
         id: 'env_fallback',
         key: envKey,
         provider: primaryProvider,
-        label:
-          primaryProvider === 'openrouter'
-            ? 'System Env OpenRouter'
-            : 'System Env Groq',
+        label: `System Env ${primaryProvider}`,
       });
     } else {
       console.warn(
@@ -348,7 +348,45 @@ export function resolveKeyChain(
   }
 
   // ═════════════════════════════════════════════════════════════
-  // 4. REMAINING BACKUP KEYS
+  // 4. OTHER CONFIGURED PROVIDERS — automatic cross-provider fallback
+  // ═════════════════════════════════════════════════════════════
+
+  const fallbackProviders =
+    taskType === 'image'
+      ? ['gemini', 'openrouter']
+      : ['gemini', 'groq', 'openrouter'];
+
+  for (const fallbackProvider of fallbackProviders) {
+    if (fallbackProvider === primaryProvider) continue;
+
+    const candidates = [
+      {
+        id: `fallback_${fallbackProvider}`,
+        key: String(apiKeys[fallbackProvider] || '').trim(),
+        label: `Fallback ${fallbackProvider}`,
+      },
+      {
+        id: `env_fallback_${fallbackProvider}`,
+        key: String(apiKeys[`_env_${fallbackProvider}`] || '').trim(),
+        label: `Environment fallback ${fallbackProvider}`,
+      },
+    ];
+
+    for (const candidate of candidates) {
+      if (!candidate.key || out.some((entry) => entry.key === candidate.key)) continue;
+      const formatErr = validateKeyForProvider(candidate.key, fallbackProvider);
+      if (formatErr) continue;
+      out.push({
+        id: candidate.id,
+        key: candidate.key,
+        provider: fallbackProvider,
+        label: candidate.label,
+      });
+    }
+  }
+
+  // ═════════════════════════════════════════════════════════════
+  // 5. REMAINING BACKUP KEYS
   // ═════════════════════════════════════════════════════════════
 
   for (const bk of taskBackups) {
@@ -393,11 +431,7 @@ export function resolveKeyChain(
     console.warn(
       `resolveKeyChain: NO valid keys found ` +
       `for task=${taskType} feature=${featureName}. ` +
-      `Make sure a valid ${
-        primaryProvider === 'openrouter'
-          ? 'OpenRouter (sk-or-v1-...)'
-          : 'Groq (gsk_...)'
-      } key is configured.`
+      `Make sure a valid Gemini, Groq, or OpenRouter key is configured.`
     );
   } else {
     console.log(
@@ -427,6 +461,10 @@ export function getApiBaseUrl(
     return 'https://openrouter.ai/api/v1';
   }
 
+  if (normalizedProvider === 'gemini') {
+    return 'https://generativelanguage.googleapis.com/v1beta/openai';
+  }
+
   // Safe fallback
   return 'https://openrouter.ai/api/v1';
 }
@@ -434,11 +472,9 @@ export function getApiBaseUrl(
 /**
  * Best text model for each provider.
  *
- * Groq:
- * openai/gpt-oss-20b
- *
- * OpenRouter:
- * google/gemini-2.5-flash
+ * Groq: openai/gpt-oss-20b
+ * Gemini: gemini-3.8-flash
+ * OpenRouter: openrouter/free
  */
 export function getTextModel(
   provider: string
@@ -450,17 +486,20 @@ export function getTextModel(
     return 'openai/gpt-oss-20b';
   }
 
-  return 'google/gemini-2.5-flash';
+  if (normalizedProvider === 'gemini') {
+    return 'gemini-3.8-flash';
+  }
+
+  // OpenRouter's free router selects an available free model for each request.
+  return 'openrouter/free';
 }
 
 /**
  * Best vision model for each provider.
  *
- * Groq:
- * meta-llama/llama-4-scout-17b-16e-instruct
- *
- * OpenRouter:
- * google/gemini-2.5-flash
+ * Gemini: gemini-3.8-flash
+ * OpenRouter: openrouter/free (vision-capable free model selected dynamically)
+ * Groq: legacy vision model; if unavailable, the chain continues to Gemini/OpenRouter
  */
 export function getVisionModel(
   provider: string
@@ -472,7 +511,12 @@ export function getVisionModel(
     return 'meta-llama/llama-4-scout-17b-16e-instruct';
   }
 
-  return 'google/gemini-2.5-flash';
+  if (normalizedProvider === 'gemini') {
+    return 'gemini-3.8-flash';
+  }
+
+  // The free router filters for models that accept image input.
+  return 'openrouter/free';
 }
 
 /**

@@ -26,15 +26,19 @@ Deno.serve(async (req) => {
     // Env vars as independent safety nets
     const envOpenrouterKey = (Deno.env.get('OPENROUTER_API_KEY') || '').trim();
     const envGroqKey = (Deno.env.get('GROQ_API_KEY') || '').trim();
+    const envGeminiKey = (Deno.env.get('GEMINI_API_KEY') || '').trim();
     const dbOpenrouterKey = (settingsData?.api_keys?.openrouter || '').trim();
     const dbGroqKey = (settingsData?.api_keys?.groq || '').trim();
+    const dbGeminiKey = (settingsData?.api_keys?.gemini || '').trim();
 
     const apiKeys: Record<string, any> = {
       ...(settingsData?.api_keys || {}),
       openrouter: dbOpenrouterKey || envOpenrouterKey,
       groq: dbGroqKey || envGroqKey,
+      gemini: dbGeminiKey || envGeminiKey,
       _env_openrouter: envOpenrouterKey,
       _env_groq: envGroqKey,
+      _env_gemini: envGeminiKey,
     };
 
     const { imageUrl, mode } = await req.json();
@@ -105,14 +109,14 @@ RULES:
       ],
     };
 
-    // ── Key chain: OpenRouter primary (+ env fallback + backups) ──
-    // resolveKeyChain now validates key formats — non-OpenRouter backup keys are auto-skipped
+    // ── Shared vision provider chain: Gemini/OpenRouter with automatic fallback ──
+    // Invalid or unsupported keys are skipped; failed providers fall through to the next key.
     const keyChain = resolveKeyChain(apiKeys, 'image', 'analyze-signal');
 
     if (keyChain.length === 0) {
       return new Response(
         JSON.stringify({
-          error: 'No valid OpenRouter API key configured. Go to Admin → API Keys → Save an OpenRouter key (must start with sk-or-v1-). Note: OpenAI, Google, or ElevenLabs keys will NOT work here.',
+          error: 'No configured vision provider key found. Add a Gemini or OpenRouter key in Admin → API Keys.',
         }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
@@ -122,17 +126,18 @@ RULES:
     let usedKeyEntry: typeof keyChain[number] | null = null;
 
     for (const keyEntry of keyChain) {
-      // getVisionModel returns:
-      // - 'google/gemini-2.5-flash' for openrouter
-      // - 'meta-llama/llama-4-scout-17b-16e-instruct' for groq (llama-3.2-11b deprecated)
+      // getVisionModel selects a Gemini or OpenRouter vision-capable model for this provider.
       const model = getVisionModel(keyEntry.provider);
       const apiUrl = `${getApiBaseUrl(keyEntry.provider)}/chat/completions`;
       const keyStart = Date.now();
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 30000);
 
       try {
         const res = await fetch(apiUrl, {
           method: 'POST',
           headers: buildHeaders(keyEntry.provider, keyEntry.key),
+          signal: controller.signal,
           body: JSON.stringify({
             model,
             messages: [{ role: 'system', content: systemPrompt }, userMsg],
@@ -145,7 +150,12 @@ RULES:
 
         if (res.ok) {
           const data = await res.json();
-          const candidate = data.choices?.[0]?.message?.content ?? '';
+          const rawCandidate = data.choices?.[0]?.message?.content ?? '';
+          const candidate = typeof rawCandidate === 'string'
+            ? rawCandidate.trim()
+            : Array.isArray(rawCandidate)
+              ? rawCandidate.map((part: any) => typeof part === 'string' ? part : (part?.text || '')).join('\n').trim()
+              : '';
           if (candidate) {
             rawText = candidate;
             usedKeyEntry = keyEntry;
@@ -171,12 +181,15 @@ RULES:
           });
         }
       } catch (netErr) {
-        console.warn(`analyze-signal: ❌ [${keyEntry.label}] network error — trying next`, String(netErr));
+        const errorText = controller.signal.aborted ? 'Request timed out after 30 seconds' : String(netErr);
+        console.warn(`analyze-signal: ❌ [${keyEntry.label}] network error — trying next`, errorText);
         logUsage(supabaseAdmin, {
           task_type: 'image', feature: 'analyze-signal',
           key_label: keyEntry.label, key_id: keyEntry.id, provider: keyEntry.provider,
-          success: false, error_msg: String(netErr).slice(0, 100),
+          success: false, error_msg: (controller.signal.aborted ? 'Request timed out after 30 seconds' : String(netErr)).slice(0, 100),
         });
+      } finally {
+        clearTimeout(timeoutId);
       }
     }
 
@@ -184,7 +197,7 @@ RULES:
       return new Response(
         JSON.stringify({
           error:
-            'All API keys failed. Fix: Go to Admin → API Keys → Save a valid OpenRouter key (must start with sk-or-v1-). Keys from OpenAI, Google, or ElevenLabs will not work with OpenRouter.',
+            'All configured vision providers failed or reached their limits. Add or verify a Google Gemini or OpenRouter key in Admin → API Keys.',
         }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );

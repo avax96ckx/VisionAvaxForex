@@ -31,15 +31,19 @@ Deno.serve(async (req) => {
 
   const envOpenrouterKey = (Deno.env.get('OPENROUTER_API_KEY') || '').trim();
   const envGroqKey = (Deno.env.get('GROQ_API_KEY') || '').trim();
+  const envGeminiKey = (Deno.env.get('GEMINI_API_KEY') || '').trim();
   const dbOpenrouterKey = (settingsForKey?.api_keys?.openrouter || '').trim();
   const dbGroqKey = (settingsForKey?.api_keys?.groq || '').trim();
+  const dbGeminiKey = (settingsForKey?.api_keys?.gemini || '').trim();
 
   const apiKeys: Record<string, any> = {
     ...(settingsForKey?.api_keys || {}),
     openrouter: dbOpenrouterKey || envOpenrouterKey,
     groq: dbGroqKey || envGroqKey,
+    gemini: dbGeminiKey || envGeminiKey,
     _env_openrouter: envOpenrouterKey,
     _env_groq: envGroqKey,
+    _env_gemini: envGeminiKey,
   };
 
   const [versionRes, signalsRes] = await Promise.all([
@@ -154,7 +158,7 @@ ${customInstructions ? `\n## CUSTOM INSTRUCTIONS:\n${customInstructions}\n` : ''
 
   if (keyChain.length === 0) {
     return new Response(
-      JSON.stringify({ error: 'No API key configured. Add Groq key in Admin → API Keys.' }),
+      JSON.stringify({ error: 'No working AI provider key configured. Add a Gemini, Groq, or OpenRouter key in Admin → API Keys.' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }
@@ -167,11 +171,14 @@ ${customInstructions ? `\n## CUSTOM INSTRUCTIONS:\n${customInstructions}\n` : ''
     const model = getTextModel(keyEntry.provider);
     const apiUrl = `${getApiBaseUrl(keyEntry.provider)}/chat/completions`;
     const keyStart = Date.now();
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
 
     try {
       const aiRes = await fetch(apiUrl, {
         method: 'POST',
         headers: buildHeaders(keyEntry.provider, keyEntry.key),
+        signal: controller.signal,
         body: JSON.stringify({
           model,
           messages: [
@@ -187,7 +194,12 @@ ${customInstructions ? `\n## CUSTOM INSTRUCTIONS:\n${customInstructions}\n` : ''
 
       if (aiRes.ok) {
         const aiData = await aiRes.json();
-        const candidate = aiData.choices?.[0]?.message?.content ?? '';
+        const rawCandidate = aiData.choices?.[0]?.message?.content ?? '';
+        const candidate = typeof rawCandidate === 'string'
+          ? rawCandidate.trim()
+          : Array.isArray(rawCandidate)
+            ? rawCandidate.map((part: any) => typeof part === 'string' ? part : (part?.text || '')).join('\n').trim()
+            : '';
         if (candidate) {
           rawText = candidate;
           logUsage(supabaseAdmin, {
@@ -217,7 +229,8 @@ ${customInstructions ? `\n## CUSTOM INSTRUCTIONS:\n${customInstructions}\n` : ''
         });
       }
     } catch (netErr) {
-      console.warn(`live-agent: ❌ [${keyEntry.label}] network error — trying next`, String(netErr));
+      const errorText = controller.signal.aborted ? 'Request timed out after 30 seconds' : String(netErr);
+      console.warn(`live-agent: ❌ [${keyEntry.label}] network error — trying next`, errorText);
       logUsage(supabaseAdmin, {
         task_type: 'text',
         feature: 'live-agent',
@@ -225,14 +238,16 @@ ${customInstructions ? `\n## CUSTOM INSTRUCTIONS:\n${customInstructions}\n` : ''
         key_id: keyEntry.id,
         provider: keyEntry.provider,
         success: false,
-        error_msg: String(netErr).slice(0, 100),
+        error_msg: (controller.signal.aborted ? 'Request timed out after 30 seconds' : String(netErr)).slice(0, 100),
       });
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 
   if (!rawText) {
     return new Response(
-      JSON.stringify({ error: 'All AI keys failed. Please update Groq key in Admin → API Keys.' }),
+      JSON.stringify({ error: 'All configured AI providers failed or reached their limits. Please check the provider keys and quotas in Admin → API Keys.' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }
