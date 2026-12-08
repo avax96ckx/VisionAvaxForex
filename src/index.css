@@ -265,3 +265,69 @@ html {
 @supports (padding-bottom: env(safe-area-inset-bottom)) {
   .safe-bottom { padding-bottom: calc(env(safe-area-inset-bottom) + 68px); }
 }
+
+
+/* ── Responsive foundation: phone, tablet, laptop and wide desktop ── */
+html {
+  width: 100%;
+  min-width: 320px;
+  font-size: clamp(14px, calc(13px + 0.18vw), 16px);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-padding-top: 5rem;
+}
+body {
+  width: 100%;
+  min-width: 320px;
+  min-height: 100vh;
+  min-height: 100svh;
+  margin: 0;
+  overflow-x: clip;
+}
+#root { width: 100%; min-height: 100vh; min-height: 100svh; }
+img, video, canvas, iframe { max-width: 100%; }
+img, video { height: auto; }
+button, input, textarea, select { font: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+button { touch-action: manipulation; }
+input, textarea, select { min-width: 0; max-width: 100%; }
+pre, code { max-width: 100%; overflow-wrap: anywhere; }
+table { max-width: 100%; }
+:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+
+/* Auth screens stay readable on wide monitors without stretching their form. */
+.auth-page { width: 100%; min-height: 100vh; min-height: 100svh; overflow-x: clip; }
+.auth-hero { width: 100%; padding: clamp(2rem, 6vw, 4rem) clamp(1rem, 5vw, 3rem) clamp(2.5rem, 5vw, 3.5rem); }
+.auth-hero > .relative { width: 100%; max-width: 44rem; margin-inline: auto; }
+.auth-form-wrap { width: min(100% - 2rem, 35rem); margin-inline: auto; }
+.auth-card { width: 100%; padding: clamp(1.125rem, 3vw, 1.75rem); }
+.auth-page input { min-height: 3rem; font-size: 16px; }
+.auth-page button { min-height: 2.75rem; }
+
+/* Tablet and compact laptop refinements. */
+@media (max-width: 1024px) {
+  .auth-hero { padding-top: clamp(2rem, 6vh, 3.5rem); }
+}
+@media (max-width: 768px) {
+  html { scroll-padding-top: 4rem; }
+  body { overflow-x: clip; }
+  .auth-form-wrap { width: min(100% - 1.5rem, 35rem); }
+}
+@media (max-width: 480px) {
+  .auth-hero { padding: 2rem 1rem 2.5rem; }
+  .auth-form-wrap { width: calc(100% - 1.25rem); }
+  .auth-card { border-radius: 1.25rem; }
+}
+@media (min-width: 1440px) {
+  .auth-form-wrap { width: min(100% - 3rem, 38rem); }
+}
+
+/* Respect reduced-motion preferences on all device classes. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

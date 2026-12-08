@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Environment files (keep only the documented example template tracked)
+.env
+.env.*
+!.env.example
