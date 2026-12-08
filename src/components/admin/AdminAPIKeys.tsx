@@ -656,7 +656,7 @@ export default function AdminAPIKeys() {
           <div className="p-2.5 bg-purple-500/5 border border-purple-500/15 rounded-xl">
             <p className="text-[10px] text-purple-400 flex items-center gap-1.5">
               <Info className="w-3 h-3" />
-              Default: Image AIs use OpenRouter, Text AIs use Groq. Change here to route any AI to a different provider.
+              Auto selects Gemini when configured, then falls back across Gemini, Groq and OpenRouter for text; image requests use Gemini/OpenRouter.
             </p>
           </div>
           {AI_FEATURES_ROUTING.map(feat => (
@@ -694,7 +694,7 @@ export default function AdminAPIKeys() {
             </div>
             <div>
               <p className="font-black text-foreground text-sm">Backup API Keys</p>
-              <p className="text-xs text-muted-foreground">Auto-used when primary key fails. OpenRouter keys: sk-or-v1-... · Groq keys: gsk_...</p>
+              <p className="text-xs text-muted-foreground">Auto-used when primary key fails. Gemini keys: AIza... / AQ.... · Groq: gsk_... · OpenRouter: sk-or-v1-...</p>
             </div>
           </div>
         </div>
