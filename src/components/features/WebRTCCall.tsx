@@ -164,6 +164,7 @@ export function ActiveCallScreen({
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const doneRef = useRef(false);
   const durationRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const ringTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sigPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const callIdRef = useRef(callId);
   const localUserIdRef = useRef(localUser.id);
@@ -193,7 +194,10 @@ export function ActiveCallScreen({
         localVideoRef.current.play().catch(() => {});
       }
     } catch (err: any) {
-      toast.error(`Media error: ${err.message}`);
+      toast.error(`Microphone/camera permission failed: ${err?.message || 'Please allow access and try again.'}`);
+      await supabase.from('calls').update({ status: 'ended', ended_at: new Date().toISOString() }).eq('id', _callId);
+      onEnd();
+      return;
     }
 
     // Set up peer connection
@@ -256,6 +260,16 @@ export function ActiveCallScreen({
           offer: JSON.stringify(pc.localDescription),
           status: 'ringing',
         }).eq('id', _callId);
+        ringTimeoutRef.current = setTimeout(async () => {
+          if (doneRef.current) return;
+          const { data: latest } = await supabase.from('calls').select('status').eq('id', _callId).single();
+          if (latest?.status === 'ringing') {
+            await supabase.from('calls').update({ status: 'missed', ended_at: new Date().toISOString() }).eq('id', _callId);
+            cleanup();
+            toast.error('No answer. Call ended.');
+            onEnd();
+          }
+        }, 60000);
       } catch (err) {
         console.error('[Call] createOffer error:', err);
       }
@@ -271,7 +285,7 @@ export function ActiveCallScreen({
     if (!callRow) return;
 
     // Check if ended remotely
-    if (callRow.status === 'ended') {
+    if (['ended', 'declined', 'missed'].includes(callRow.status)) {
       cleanup();
       onEnd();
       return;
@@ -283,6 +297,7 @@ export function ActiveCallScreen({
       try {
         await pc.setRemoteDescription(new RTCSessionDescription(JSON.parse(callRow.offer)));
         ss.remoteDescSet = true;
+        if (ringTimeoutRef.current) clearTimeout(ringTimeoutRef.current);
         for (const c of ss.candidateQueue) {
           try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch {}
         }
@@ -304,6 +319,7 @@ export function ActiveCallScreen({
       try {
         await pc.setRemoteDescription(new RTCSessionDescription(JSON.parse(callRow.answer)));
         ss.remoteDescSet = true;
+        if (ringTimeoutRef.current) clearTimeout(ringTimeoutRef.current);
         for (const c of ss.candidateQueue) {
           try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch {}
         }
@@ -333,6 +349,7 @@ export function ActiveCallScreen({
     doneRef.current = true;
     if (sigPollRef.current) clearInterval(sigPollRef.current);
     if (durationRef.current) clearInterval(durationRef.current);
+    if (ringTimeoutRef.current) clearTimeout(ringTimeoutRef.current);
     pcRef.current?.close();
     localStreamRef.current?.getTracks().forEach(t => t.stop());
   }
