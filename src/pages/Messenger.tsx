@@ -948,12 +948,25 @@ export default function Messenger() {
     if (!data) { setLoading(false); return; }
     // Filter out locally deleted conversations
     const filtered = data.filter(c => !deletedConvIds.current.has(c.id) && (c.participant_one === user.id ? !c.participant_one_hidden : !c.participant_two_hidden));
-    const enriched = await Promise.all(filtered.map(async (conv) => {
+    if (!filtered.length) { setConversations([]); setLoading(false); return; }
+
+    const otherIds = Array.from(new Set(filtered.map(conv => conv.participant_one === user.id ? conv.participant_two : conv.participant_one)));
+    const conversationIds = filtered.map(conv => conv.id);
+    const [{ data: profiles }, { data: unreadRows }] = await Promise.all([
+      supabase.from('user_profiles').select('*').in('id', otherIds),
+      supabase.from('direct_messages').select('conversation_id')
+        .in('conversation_id', conversationIds)
+        .neq('sender_id', user.id)
+        .eq('is_read', false)
+        .eq('is_deleted', false),
+    ]);
+    const profileMap = new Map((profiles || []).map(profile => [profile.id, profile]));
+    const unreadCounts = new Map<string, number>();
+    (unreadRows || []).forEach(row => unreadCounts.set(row.conversation_id, (unreadCounts.get(row.conversation_id) || 0) + 1));
+    const enriched = filtered.map(conv => {
       const otherId = conv.participant_one === user.id ? conv.participant_two : conv.participant_one;
-      const { data: otherProfile } = await supabase.from('user_profiles').select('*').eq('id', otherId).single();
-      const { count } = await supabase.from('direct_messages').select('id', { count: 'exact', head: true }).eq('conversation_id', conv.id).neq('sender_id', user.id).eq('is_read', false).eq('is_deleted', false);
-      return { ...conv, other_user: otherProfile, unread_count: count || 0 };
-    }));
+      return { ...conv, other_user: profileMap.get(otherId), unread_count: unreadCounts.get(conv.id) || 0 };
+    });
     setConversations(enriched as Conversation[]);
     setLoading(false);
   }
