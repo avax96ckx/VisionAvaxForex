@@ -31,15 +31,19 @@ Deno.serve(async (req) => {
 
   const envOpenrouterKey = (Deno.env.get('OPENROUTER_API_KEY') || '').trim();
   const envGroqKey = (Deno.env.get('GROQ_API_KEY') || '').trim();
+  const envGeminiKey = (Deno.env.get('GEMINI_API_KEY') || '').trim();
   const dbOpenrouterKey = (settingsForKey?.api_keys?.openrouter || '').trim();
   const dbGroqKey = (settingsForKey?.api_keys?.groq || '').trim();
+  const dbGeminiKey = (settingsForKey?.api_keys?.gemini || '').trim();
 
   const apiKeys: Record<string, any> = {
     ...(settingsForKey?.api_keys || {}),
     openrouter: dbOpenrouterKey || envOpenrouterKey,
     groq: dbGroqKey || envGroqKey,
+    gemini: dbGeminiKey || envGeminiKey,
     _env_openrouter: envOpenrouterKey,
     _env_groq: envGroqKey,
+    _env_gemini: envGeminiKey,
   };
 
   const [versionRes, signalsRes] = await Promise.all([
