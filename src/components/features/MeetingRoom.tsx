@@ -208,11 +208,12 @@ function ActiveMeetingRoom({ meeting, onLeave }: { meeting: Meeting; onLeave: ()
   }, [meeting.id, user, profile?.username, makeOffer, ensurePeer, sendSignal, closePeer, onLeave]);
 
   const fetchParticipants = useCallback(async () => {
-    const ids = meeting.participants || [];
+    const { data: currentMeeting } = await supabase.from('meetings').select('participants').eq('id', meeting.id).single();
+    const ids: string[] = Array.isArray(currentMeeting?.participants) ? currentMeeting.participants : [];
     if (!ids.length) { setParticipants([]); return; }
     const { data } = await supabase.from('user_profiles').select('id,username,avatar_url,is_online').in('id', ids);
     if (data) setParticipants(data as Participant[]);
-  }, [meeting.participants]);
+  }, [meeting.id]);
   useEffect(() => { void fetchParticipants(); const timer = setInterval(fetchParticipants, 5000); return () => clearInterval(timer); }, [fetchParticipants]);
 
   function toggleMic() {
