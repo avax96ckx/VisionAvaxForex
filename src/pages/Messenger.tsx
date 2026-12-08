@@ -267,13 +267,14 @@ function NewChatPopup({ currentUserId, lang, onSelect, onClose }: {
 }
 
 // ── Chat View ──
-function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack, onDelete }: {
+function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack, onDelete, onRead }: {
   conversationId: string;
   otherUser: UserProfile;
   chatTheme: { bg: string; ownColor: string; otherColor: string; fontSize: string };
   profileStyles: any;
   onBack: () => void;
   onDelete: () => void;
+  onRead: (conversationId: string) => void;
 }) {
   const { user, lang, onlineUserIds } = useAuth();
   const navigate = useNavigate();
@@ -309,23 +310,24 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
     const publishActiveChat = () => localStorage.setItem('vaf_active_dm_conversation', JSON.stringify({
       id: conversationId,
       updatedAt: Date.now(),
+      focused: document.visibilityState === 'visible' && document.hasFocus(),
     }));
     publishActiveChat();
     const heartbeat = window.setInterval(publishActiveChat, 3000);
+    window.addEventListener('focus', publishActiveChat);
+    window.addEventListener('blur', publishActiveChat);
+    document.addEventListener('visibilitychange', publishActiveChat);
     return () => {
       window.clearInterval(heartbeat);
+      window.removeEventListener('focus', publishActiveChat);
+      window.removeEventListener('blur', publishActiveChat);
+      document.removeEventListener('visibilitychange', publishActiveChat);
       try {
         const active = JSON.parse(localStorage.getItem('vaf_active_dm_conversation') || 'null');
         if (active?.id === conversationId) localStorage.removeItem('vaf_active_dm_conversation');
       } catch { localStorage.removeItem('vaf_active_dm_conversation'); }
     };
   }, [conversationId]);
-
-  // ── Mark messages as read when chat opens ──
-  useEffect(() => {
-    if (!user || !conversationId) return;
-    void supabase.rpc('mark_conversation_read', { p_conversation_id: conversationId });
-  }, [conversationId, user]);
 
   const fetchMessages = useCallback(async () => {
     if (!user || !conversationId) return;
@@ -347,8 +349,14 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
       return;
     }
     setMessages(((data || []) as DirectMessage[]).reverse());
-    await supabase.rpc('mark_conversation_read', { p_conversation_id: conversationId });
-  }, [conversationId, user?.id]);
+    const { error: readError } = await supabase.rpc('mark_conversation_read', { p_conversation_id: conversationId });
+    if (readError) {
+      console.error('Messenger read receipt update failed:', readError);
+      toast.error('Could not update read status. Please reconnect and try again.');
+    } else {
+      onRead(conversationId);
+    }
+  }, [conversationId, onRead, user?.id]);
 
   useEffect(() => {
     if (!user || !conversationId) return;
@@ -1008,6 +1016,7 @@ export default function Messenger() {
     void fetchConversations();
     const channel = supabase.channel('messenger-inbox:' + user.id)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'direct_messages' }, refresh)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'direct_messages' }, refresh)
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'conversations' }, refresh)
       .subscribe(status => { if (status === 'SUBSCRIBED') refresh(); });
     return () => { alive = false; void supabase.removeChannel(channel); };
@@ -1068,6 +1077,10 @@ export default function Messenger() {
 
   function startLongPress(conv: Conversation) { longPressTimer.current = setTimeout(() => setContextMenuConv(conv), 500); }
   function cancelLongPress() { if (longPressTimer.current) clearTimeout(longPressTimer.current); }
+
+  const handleConversationRead = useCallback((conversationId: string) => {
+    setConversations(prev => prev.map(c => c.id === conversationId ? { ...c, unread_count: 0 } : c));
+  }, []);
 
   const totalUnread = conversations.reduce((sum, c) => sum + (c.unread_count || 0), 0);
   const filtered = conversations.filter(c => !searchQuery || (c.other_user?.username || '').toLowerCase().includes(searchQuery.toLowerCase()));
@@ -1266,6 +1279,7 @@ export default function Messenger() {
           otherUser={activeOtherUser}
           chatTheme={chatTheme}
           profileStyles={profileStyles}
+          onRead={handleConversationRead}
           onBack={() => { setActiveConvId(null); setActiveOtherUser(null); fetchConversations(); }}
       onDelete={() => { 
         if (activeConvId) {
