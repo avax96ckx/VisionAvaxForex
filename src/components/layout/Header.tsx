@@ -111,27 +111,11 @@ export default function Header() {
     void refresh();
     const channel = supabase.channel('header-dm-badge:' + user.id)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'direct_messages' }, () => { void refresh(); })
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'conversations' }, () => { void refresh(); })
       .subscribe();
     return () => { alive = false; void supabase.removeChannel(channel); };
   }, [user?.id, location.pathname]);
 
-  // Mark all DMs read when navigating to messenger
-  useEffect(() => {
-    if (location.pathname === '/messenger' && user) {
-      setUnreadDMs(0);
-      supabase.from('conversations')
-        .select('id,last_message_at')
-        .or(`participant_one.eq.${user.id},participant_two.eq.${user.id}`)
-        .then(({ data }) => {
-          if (!data) return;
-          const map = getDMReadMap();
-          const nowTs = Date.now() + 5000;
-          data.forEach(c => { map[c.id] = nowTs; });
-          setDMReadMap(map);
-        });
-    }
-  }, [location.pathname, user]);
+
 
   function handleOpenNotifications() {
     notifOpenRef.current = true;
