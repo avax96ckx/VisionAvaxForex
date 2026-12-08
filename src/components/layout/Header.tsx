@@ -136,7 +136,6 @@ export default function Header() {
   function handleOpenNotifications() {
     notifOpenRef.current = true;
     setUnreadCount(0);
-    prevCount.current = 0;
     // Save cleared timestamp so next poll starts from now
     localStorage.setItem(LS_NOTIF_CLEARED, String(Date.now()));
     setShowNotifications(true);
