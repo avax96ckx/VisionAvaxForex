@@ -141,6 +141,7 @@ export default function Header() {
   if (
     location.pathname === '/vip' ||
     location.pathname === '/messenger' ||
+    location.pathname === '/notifications' ||
     location.pathname.startsWith('/courses/') ||
     location.pathname.startsWith('/profile/') ||
     !showHeader
