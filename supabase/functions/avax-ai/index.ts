@@ -256,9 +256,6 @@ Deno.serve(async (req) => {
       _env_gemini: envGeminiKey,
     };
 
-    const groqKey = apiKeys.groq;
-    const openRouterKey = apiKeys.openrouter;
-
     const body = await req.json();
     const {
       aiId,
@@ -440,7 +437,7 @@ Deno.serve(async (req) => {
 
     if (keyChain.length === 0) {
       return new Response(
-        JSON.stringify({ error: 'No valid Groq API key configured. Go to Admin → API Keys → Save a Groq key (starts with gsk_).' }),
+        JSON.stringify({ error: 'No working AI provider key is configured. Add a Gemini, Groq, or OpenRouter key in Admin → API Keys.' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
