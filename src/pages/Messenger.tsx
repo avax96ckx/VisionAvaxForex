@@ -296,6 +296,7 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const typingExpiryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dmChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const messageFetchSequence = useRef(0);
   const lastTypingSentRef = useRef<number>(0);
   const touchStartX = useRef<number>(0);
   const touchMsgId = useRef<string | null>(null);
@@ -327,17 +328,36 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
   }, [conversationId, user]);
 
   const fetchMessages = useCallback(async () => {
-    const { data } = await supabase.from('direct_messages').select('*').eq('conversation_id', conversationId).eq('is_deleted', false).order('created_at', { ascending: true }).limit(300);
-    if (data) setMessages(data as DirectMessage[]);
-    if (user) {
-      await supabase.rpc('mark_conversation_read', { p_conversation_id: conversationId });
-    }
+    if (!user || !conversationId) return;
+    const requestId = ++messageFetchSequence.current;
+    // Load the newest 300 first, then reverse them for the normal chat timeline.
+    // This keeps recent history visible even in long-running conversations.
+    const { data, error } = await supabase
+      .from('direct_messages')
+      .select('*')
+      .eq('conversation_id', conversationId)
+      .eq('is_deleted', false)
+      .order('created_at', { ascending: false })
+      .limit(300);
 
-  }, [conversationId, user]);
+    if (requestId !== messageFetchSequence.current) return;
+    if (error) {
+      console.error('Messenger history load failed:', error);
+      toast.error('Could not load chat history. Check your connection and try again.');
+      return;
+    }
+    setMessages(((data || []) as DirectMessage[]).reverse());
+    await supabase.rpc('mark_conversation_read', { p_conversation_id: conversationId });
+  }, [conversationId, user?.id]);
 
   useEffect(() => {
     if (!user || !conversationId) return;
     let alive = true;
+
+    // Fetch history immediately. Message loading must never depend on Realtime
+    // reaching SUBSCRIBED, otherwise a slow/private channel leaves the chat blank.
+    void fetchMessages();
+
     const channel = supabase.channel('dm:' + conversationId, { config: { private: true } })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'direct_messages', filter: 'conversation_id=eq.' + conversationId }, () => {
         if (alive) void fetchMessages();
@@ -352,11 +372,14 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
       .subscribe(status => {
         if (status === 'SUBSCRIBED' && alive) {
           dmChannelRef.current = channel;
+          // Reconcile once the realtime channel is ready in case a message arrived
+          // between the first history query and subscription setup.
           void fetchMessages();
         }
       });
     return () => {
       alive = false;
+      messageFetchSequence.current += 1;
       if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
       if (typingExpiryRef.current) clearTimeout(typingExpiryRef.current);
       dmChannelRef.current = null;
