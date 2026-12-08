@@ -33,6 +33,7 @@ export function MeetingJoinButton({ meetingId, title }: { meetingId: string; tit
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [joining, setJoining] = useState(false);
   const [showRoom, setShowRoom] = useState(false);
+  const handleRoomLeave = useCallback(() => setShowRoom(false), []);
 
   useEffect(() => {
     let alive = true;
@@ -57,7 +58,7 @@ export function MeetingJoinButton({ meetingId, title }: { meetingId: string; tit
   const isEnded = meeting?.status === 'ended';
   return (
     <>
-      {showRoom && meeting && <ActiveMeetingRoom meeting={meeting} onLeave={() => setShowRoom(false)} />}
+      {showRoom && meeting && <ActiveMeetingRoom meeting={meeting} onLeave={handleRoomLeave} />}
       <div className="flex items-center gap-3 p-3 bg-primary/10 border border-primary/30 rounded-2xl min-w-[220px]">
         <div className="w-10 h-10 rounded-xl bg-primary/20 flex items-center justify-center flex-shrink-0"><Video className="w-5 h-5 text-primary" /></div>
         <div className="flex-1 min-w-0">
@@ -282,6 +283,7 @@ function RemoteVideo({ stream }: { stream: MediaStream }) {
 export function useCreateMeeting() {
   const { user } = useAuth();
   const [activeMeeting, setActiveMeeting] = useState<Meeting | null>(null);
+  const handleMeetingLeave = useCallback(() => setActiveMeeting(null), []);
   async function createMeeting(title = 'VIP Meeting') {
     if (!user) { toast.error('Login required'); return; }
     const { data, error } = await supabase.from('meetings').insert({ host_id: user.id, title, status: 'waiting', participants: [user.id] }).select().single();
@@ -294,8 +296,8 @@ export function useCreateMeeting() {
   }
   const MeetingComponent: React.FC = useCallback(() => {
     if (!activeMeeting) return null;
-    return <ActiveMeetingRoom meeting={activeMeeting} onLeave={() => setActiveMeeting(null)} />;
-  }, [activeMeeting]);
+    return <ActiveMeetingRoom meeting={activeMeeting} onLeave={handleMeetingLeave} />;
+  }, [activeMeeting, handleMeetingLeave]);
   return { createMeeting, MeetingComponent };
 }
 
