@@ -150,7 +150,12 @@ RULES:
 
         if (res.ok) {
           const data = await res.json();
-          const candidate = data.choices?.[0]?.message?.content ?? '';
+          const rawCandidate = data.choices?.[0]?.message?.content ?? '';
+          const candidate = typeof rawCandidate === 'string'
+            ? rawCandidate.trim()
+            : Array.isArray(rawCandidate)
+              ? rawCandidate.map((part: any) => typeof part === 'string' ? part : (part?.text || '')).join('\n').trim()
+              : '';
           if (candidate) {
             rawText = candidate;
             usedKeyEntry = keyEntry;
