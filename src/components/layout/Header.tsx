@@ -27,6 +27,9 @@ const LS_NOTIF_CLEARED = 'vaf_notif_cleared_at';
 function getNotifClearedAt(): number {
   return parseInt(localStorage.getItem(LS_NOTIF_CLEARED) || '0', 10);
 }
+function getLocalNotificationIds(key: string): Set<string> {
+  try { return new Set(JSON.parse(localStorage.getItem(key) || '[]')); } catch { return new Set(); }
+}
 
 export default function Header() {
   const { user, profile, isAdmin, theme, onlineUserIds } = useAuth();
@@ -72,14 +75,19 @@ export default function Header() {
   useEffect(() => {
     if (!user) { setUnreadCount(0); return; }
     let alive = true;
+    if (location.pathname === '/notifications') { setUnreadCount(0); return; }
     const refresh = async () => {
       const clearedAt = getNotifClearedAt();
-      const { count } = await supabase.from('notifications')
-        .select('id', { count: 'exact', head: true })
+      const { data } = await supabase.from('notifications')
+        .select('id,target_user_id')
         .eq('is_read', false)
         .or('target_user_id.eq.' + user.id + ',target_user_id.is.null')
-        .gt('created_at', new Date(clearedAt).toISOString());
-      if (alive) setUnreadCount(notifOpenRef.current ? 0 : (count || 0));
+        .gt('created_at', new Date(clearedAt).toISOString())
+        .limit(1000);
+      const locallyRead = getLocalNotificationIds('vaf_notif_read_ids');
+      const locallyDeleted = getLocalNotificationIds('vaf_notif_deleted_ids');
+      const count = (data || []).filter(n => !locallyDeleted.has(n.id) && !(n.target_user_id === null && locallyRead.has(n.id))).length;
+      if (alive) setUnreadCount(notifOpenRef.current ? 0 : count);
     };
     void refresh();
     const channel = supabase.channel('header-notifications:' + user.id)
