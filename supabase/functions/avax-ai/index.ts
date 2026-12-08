@@ -271,11 +271,10 @@ Deno.serve(async (req) => {
       _checkBalance,
     } = body;
 
-    // ── Balance / Credits Check Mode ─────────────────────────────────
+    // ── Provider health / quota check ─────────────────────────────────
     if (_checkBalance) {
-      const provider = ((_testProvider as string) || 'groq');
-      const rawTestKey = ((_testKey as string) || '').trim();
-      const keyToUse = rawTestKey || (provider === 'openrouter' ? openRouterKey : groqKey);
+      const provider = String(_testProvider || 'groq').toLowerCase();
+      const keyToUse = String(_testKey || apiKeys[provider] || '').trim();
 
       if (!keyToUse || keyToUse.length < 10) {
         return new Response(
@@ -284,7 +283,6 @@ Deno.serve(async (req) => {
         );
       }
 
-      // Validate key format before calling API
       const formatErr = validateKeyForProvider(keyToUse, provider);
       if (formatErr) {
         return new Response(
@@ -293,93 +291,76 @@ Deno.serve(async (req) => {
         );
       }
 
-      if (provider === 'openrouter') {
-        try {
+      try {
+        if (provider === 'openrouter') {
           const res = await fetch('https://openrouter.ai/api/v1/auth/key', {
-            headers: {
-              'Authorization': `Bearer ${keyToUse}`,
-              'Content-Type': 'application/json',
-            },
+            headers: buildHeaders(provider, keyToUse),
           });
+          const payload = await res.json().catch(() => ({}));
           if (!res.ok) {
-            const errTxt = await res.text().catch(() => 'Unknown');
             return new Response(
-              JSON.stringify({ error: `OpenRouter auth check failed: ${res.status} — ${errTxt.slice(0, 200)}` }),
+              JSON.stringify({ error: `OpenRouter check failed: ${res.status} — ${JSON.stringify(payload).slice(0, 180)}` }),
               { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
             );
           }
-          const data = await res.json();
           return new Response(
-            JSON.stringify({ balance: data?.data || data }),
+            JSON.stringify({ balance: payload?.data || payload, provider, connected: true }),
             { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
           );
-        } catch (err) {
-          return new Response(JSON.stringify({ error: String(err) }), {
-            status: 500,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-          });
         }
-      } else {
-        // Groq: minimal call to capture rate-limit headers
-        try {
-          const start = Date.now();
-          const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${keyToUse}`,
-            },
-            body: JSON.stringify({
-              model: 'openai/gpt-oss-20b',
-              messages: [{ role: 'user', content: 'hi' }],
-              max_tokens: 1,
-            }),
-          });
-          const latency = Date.now() - start;
-          if (!res.ok) {
-            const errTxt = await res.text().catch(() => 'Unknown');
-            return new Response(
-              JSON.stringify({ error: `Groq check failed: ${res.status} — ${errTxt.slice(0, 200)}` }),
-              { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-            );
-          }
-          const rateInfo = {
-            limit_requests: res.headers.get('x-ratelimit-limit-requests'),
-            remaining_requests: res.headers.get('x-ratelimit-remaining-requests'),
-            reset_requests: res.headers.get('x-ratelimit-reset-requests'),
-            limit_tokens: res.headers.get('x-ratelimit-limit-tokens'),
-            remaining_tokens: res.headers.get('x-ratelimit-remaining-tokens'),
-            reset_tokens: res.headers.get('x-ratelimit-reset-tokens'),
-            latency_ms: latency,
-          };
-          return new Response(JSON.stringify({ balance: rateInfo }), {
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-          });
-        } catch (err) {
-          return new Response(JSON.stringify({ error: String(err) }), {
-            status: 500,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-          });
+
+        const started = Date.now();
+        const res = await fetch(`${getApiBaseUrl(provider)}/chat/completions`, {
+          method: 'POST',
+          headers: buildHeaders(provider, keyToUse),
+          body: JSON.stringify({
+            model: getTextModel(provider),
+            messages: [{ role: 'user', content: 'Reply with OK only.' }],
+            max_tokens: 2,
+          }),
+        });
+        const latency = Date.now() - started;
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return new Response(
+            JSON.stringify({ error: `${provider} check failed: ${res.status} — ${JSON.stringify(payload).slice(0, 180)}` }),
+            { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
         }
+        const rateInfo = {
+          provider,
+          connected: true,
+          latency_ms: latency,
+          limit_requests: res.headers.get('x-ratelimit-limit-requests'),
+          remaining_requests: res.headers.get('x-ratelimit-remaining-requests'),
+          reset_requests: res.headers.get('x-ratelimit-reset-requests'),
+          limit_tokens: res.headers.get('x-ratelimit-limit-tokens'),
+          remaining_tokens: res.headers.get('x-ratelimit-remaining-tokens'),
+          reset_tokens: res.headers.get('x-ratelimit-reset-tokens'),
+        };
+        return new Response(JSON.stringify({ balance: rateInfo }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: String(err).slice(0, 240) }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
       }
     }
 
-    // ── Test Mode: verify a given key ──────────────────────────────
+    // ── Test Mode: verify any supported provider with a real request ──────
     if (_testMode) {
-      const provider = ((_testProvider as string) || 'groq');
-      const testKey = ((_testKey as string) || '').trim();
+      const provider = String(_testProvider || 'groq').toLowerCase();
+      const testKey = String(_testKey || '').trim();
 
-      // ✅ Validate key exists
       if (!testKey || testKey.length < 10) {
         return new Response(
-          JSON.stringify({
-            error: `Key is empty or too short. Enter a valid ${provider === 'openrouter' ? 'OpenRouter (sk-or-v1-...)' : 'Groq (gsk_...)'} API key first.`,
-          }),
+          JSON.stringify({ error: `Enter a valid ${provider} API key first.` }),
           { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
 
-      // ✅ CRITICAL: Validate key format BEFORE calling API (prevents 401 "Missing Authentication header")
       const formatErr = validateKeyForProvider(testKey, provider);
       if (formatErr) {
         return new Response(
@@ -388,51 +369,32 @@ Deno.serve(async (req) => {
         );
       }
 
-      if (provider === 'openrouter') {
-        const testRes = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      try {
+        const testRes = await fetch(`${getApiBaseUrl(provider)}/chat/completions`, {
           method: 'POST',
-          headers: buildHeaders('openrouter', testKey),
+          headers: buildHeaders(provider, testKey),
           body: JSON.stringify({
-            model: 'google/gemini-2.5-flash',
+            model: getTextModel(provider),
             messages: [{ role: 'user', content: 'Reply with exactly: OK' }],
-            max_tokens: 10,
+            max_tokens: 8,
           }),
         });
+        const testData = await testRes.json().catch(() => ({}));
         if (!testRes.ok) {
-          const errText = await testRes.text().catch(() => 'Unknown');
           return new Response(
-            JSON.stringify({ error: `OpenRouter: ${testRes.status} — ${errText.slice(0, 200)}` }),
+            JSON.stringify({ error: `${provider} test failed: ${testRes.status} — ${JSON.stringify(testData).slice(0, 220)}` }),
             { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
           );
         }
-        const testData = await testRes.json();
         return new Response(
-          JSON.stringify({ text: testData.choices?.[0]?.message?.content ?? 'OK', tested: true }),
+          JSON.stringify({ text: testData.choices?.[0]?.message?.content ?? 'OK', tested: true, provider }),
           { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
-      } else {
-        // Groq
-        const testRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          headers: buildHeaders('groq', testKey),
-          body: JSON.stringify({
-            model: 'openai/gpt-oss-20b',
-            messages: [{ role: 'user', content: 'Reply with exactly: OK' }],
-            max_tokens: 5,
-          }),
+      } catch (err) {
+        return new Response(JSON.stringify({ error: String(err).slice(0, 240) }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
-        if (!testRes.ok) {
-          const errText = await testRes.text().catch(() => 'Unknown');
-          return new Response(
-            JSON.stringify({ error: `Groq: ${testRes.status} — ${errText.slice(0, 200)}` }),
-            { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-          );
-        }
-        const testData = await testRes.json();
-        return new Response(
-          JSON.stringify({ text: testData.choices?.[0]?.message?.content ?? 'OK', tested: true }),
-          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
       }
     }
 
