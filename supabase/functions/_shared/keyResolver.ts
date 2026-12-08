@@ -312,10 +312,7 @@ export function resolveKeyChain(
         id: 'primary',
         key: primaryKey,
         provider: primaryProvider,
-        label:
-          primaryProvider === 'openrouter'
-            ? 'Primary OpenRouter'
-            : 'Primary Groq',
+        label: `Primary ${primaryProvider}`,
       });
     }
   }
@@ -340,10 +337,7 @@ export function resolveKeyChain(
         id: 'env_fallback',
         key: envKey,
         provider: primaryProvider,
-        label:
-          primaryProvider === 'openrouter'
-            ? 'System Env OpenRouter'
-            : 'System Env Groq',
+        label: `System Env ${primaryProvider}`,
       });
     } else {
       console.warn(
@@ -437,11 +431,7 @@ export function resolveKeyChain(
     console.warn(
       `resolveKeyChain: NO valid keys found ` +
       `for task=${taskType} feature=${featureName}. ` +
-      `Make sure a valid ${
-        primaryProvider === 'openrouter'
-          ? 'OpenRouter (sk-or-v1-...)'
-          : 'Groq (gsk_...)'
-      } key is configured.`
+      `Make sure a valid Gemini, Groq, or OpenRouter key is configured.`
     );
   } else {
     console.log(
@@ -482,11 +472,9 @@ export function getApiBaseUrl(
 /**
  * Best text model for each provider.
  *
- * Groq:
- * openai/gpt-oss-20b
- *
- * OpenRouter:
- * google/gemini-2.5-flash
+ * Groq: openai/gpt-oss-20b
+ * Gemini: gemini-3.8-flash
+ * OpenRouter: openrouter/free
  */
 export function getTextModel(
   provider: string
@@ -509,11 +497,9 @@ export function getTextModel(
 /**
  * Best vision model for each provider.
  *
- * Groq:
- * meta-llama/llama-4-scout-17b-16e-instruct
- *
- * OpenRouter:
- * google/gemini-2.5-flash
+ * Gemini: gemini-3.8-flash
+ * OpenRouter: openrouter/free (vision-capable free model selected dynamically)
+ * Groq: legacy vision model; if unavailable, the chain continues to Gemini/OpenRouter
  */
 export function getVisionModel(
   provider: string
