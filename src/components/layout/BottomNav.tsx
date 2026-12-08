@@ -28,6 +28,7 @@ export default function BottomNav() {
   const [vipBadge, setVipBadge] = useState(0);
   const [coursesBadge, setCoursesBadge] = useState(0);
   const [signalsBadge, setSignalsBadge] = useState(0);
+  const [unreadMessagesBadge, setUnreadMessagesBadge] = useState(0);
   const [showBottomNav, setShowBottomNav] = useState(true);
   const [navStyle, setNavStyle] = useState('default');
 
@@ -40,6 +41,44 @@ export default function BottomNav() {
         }
       });
   }, []);
+
+  useEffect(() => {
+    if (!user) { setUnreadMessagesBadge(0); return; }
+    let alive = true;
+    const refreshUnreadMessages = async () => {
+      const { data: conversations, error: conversationsError } = await supabase
+        .from('conversations')
+        .select('id,participant_one,participant_two,participant_one_hidden,participant_two_hidden')
+        .or('participant_one.eq.' + user.id + ',participant_two.eq.' + user.id);
+      if (conversationsError) return;
+      const visibleIds = (conversations || [])
+        .filter(c => c.participant_one === user.id ? !c.participant_one_hidden : !c.participant_two_hidden)
+        .map(c => c.id);
+      if (!visibleIds.length) { if (alive) setUnreadMessagesBadge(0); return; }
+      const { count, error } = await supabase.from('direct_messages')
+        .select('id', { count: 'exact', head: true })
+        .in('conversation_id', visibleIds)
+        .neq('sender_id', user.id)
+        .eq('is_read', false)
+        .eq('is_deleted', false);
+      if (!error && alive) setUnreadMessagesBadge(count || 0);
+    };
+    void refreshUnreadMessages();
+    const channel = supabase.channel('bottom-nav-dm-badge:' + user.id)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'direct_messages' }, () => { void refreshUnreadMessages(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, () => { void refreshUnreadMessages(); })
+      .subscribe();
+    const onFocus = () => { void refreshUnreadMessages(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') void refreshUnreadMessages(); };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      alive = false;
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisible);
+      void supabase.removeChannel(channel);
+    };
+  }, [user?.id]);
 
   useEffect(() => {
     if (location.pathname === '/vip') {
@@ -110,7 +149,7 @@ export default function BottomNav() {
           }}>
           {DEFAULT_ITEMS.map(({ icon: Icon, label, path }) => {
             const active = location.pathname === path || (path === '/courses' && location.pathname.startsWith('/courses'));
-            const badge = path === '/vip' ? vipBadge : path === '/courses' ? coursesBadge : path === '/signals' ? signalsBadge : 0;
+            const badge = path === '/' ? unreadMessagesBadge : path === '/vip' ? vipBadge : path === '/courses' ? coursesBadge : path === '/signals' ? signalsBadge : 0;
             return (
               <button key={path} onClick={() => navigate(path)}
                 className={`relative flex items-center gap-1.5 px-3 py-2 rounded-2xl transition-all press min-h-[44px] min-w-[44px] ${active ? 'gradient-pink text-white pink-glow-xs' : 'text-muted-foreground hover:bg-muted/50'}`}>
@@ -146,7 +185,7 @@ export default function BottomNav() {
           <div className="flex items-center justify-around px-2 h-[60px]">
             {DEFAULT_ITEMS.map(({ icon: Icon, label, path }) => {
               const active = location.pathname === path || (path === '/courses' && location.pathname.startsWith('/courses'));
-              const badge = path === '/vip' ? vipBadge : path === '/courses' ? coursesBadge : path === '/signals' ? signalsBadge : 0;
+              const badge = path === '/' ? unreadMessagesBadge : path === '/vip' ? vipBadge : path === '/courses' ? coursesBadge : path === '/signals' ? signalsBadge : 0;
               return (
                 <button key={path} onClick={() => navigate(path)}
                   className="relative flex flex-col items-center justify-center gap-0.5 flex-1 h-full press min-h-[44px] min-w-[44px] transition-all duration-200">
@@ -184,7 +223,7 @@ export default function BottomNav() {
           }}>
           {DEFAULT_ITEMS.map(({ icon: Icon, label, path }) => {
             const active = location.pathname === path || (path === '/courses' && location.pathname.startsWith('/courses'));
-            const badge = path === '/vip' ? vipBadge : path === '/courses' ? coursesBadge : path === '/signals' ? signalsBadge : 0;
+            const badge = path === '/' ? unreadMessagesBadge : path === '/vip' ? vipBadge : path === '/courses' ? coursesBadge : path === '/signals' ? signalsBadge : 0;
             return (
               <button key={path} onClick={() => navigate(path)}
                 className="relative flex flex-col items-center justify-center flex-1 h-full press min-h-[44px]">
@@ -218,7 +257,7 @@ export default function BottomNav() {
       <div className="flex items-center justify-around px-1 max-w-lg mx-auto" style={{ height: 60 }}>
         {DEFAULT_ITEMS.map(({ icon: Icon, label, path }) => {
           const active = location.pathname === path || (path === '/courses' && location.pathname.startsWith('/courses'));
-          const badge = path === '/vip' ? vipBadge : path === '/courses' ? coursesBadge : path === '/signals' ? signalsBadge : 0;
+          const badge = path === '/' ? unreadMessagesBadge : path === '/vip' ? vipBadge : path === '/courses' ? coursesBadge : path === '/signals' ? signalsBadge : 0;
           return (
             <button key={path} onClick={() => navigate(path)}
               className="relative flex flex-col items-center justify-center gap-0.5 flex-1 h-full press min-h-[44px] min-w-[44px]">
