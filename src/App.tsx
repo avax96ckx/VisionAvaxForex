@@ -178,7 +178,11 @@ function BackgroundPoller() {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'direct_messages' }, async payload => {
         const msg = payload.new as { id: string; sender_id: string; conversation_id: string; message?: string | null; media_type?: string | null };
         if (!msg?.id || msg.sender_id === user.id) return;
-        const activeConversationId = localStorage.getItem('vaf_active_dm_conversation');
+        let activeConversationId: string | null = null;
+        try {
+          const activeChat = JSON.parse(localStorage.getItem('vaf_active_dm_conversation') || 'null');
+          if (activeChat?.id && Date.now() - Number(activeChat.updatedAt) < 10000) activeConversationId = activeChat.id;
+        } catch {}
         if (activeConversationId === msg.conversation_id) return;
         const { data: sender } = await supabase.from('user_profiles').select('username,name').eq('id', msg.sender_id).maybeSingle();
         const senderName = sender?.username || sender?.name || 'New message';
