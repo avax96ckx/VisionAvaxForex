@@ -75,75 +75,7 @@ function BackgroundPoller() {
         }
       }
 
-      // ── 2. Unread DMs ──
-      const { data: convs } = await supabase
-        .from('conversations')
-        .select('id')
-        .or(`participant_one.eq.${user.id},participant_two.eq.${user.id}`);
-
-      if (convs && convs.length > 0) {
-        // Check if messenger page is currently open to avoid duplicate notifications
-        const messengerOpen = window.location.pathname === '/messenger';
-
-        const { data: newDms } = await supabase
-          .from('direct_messages')
-          .select('id, sender_id, message')
-          .in('conversation_id', convs.map((c: any) => c.id))
-          .neq('sender_id', user.id)
-          .eq('is_read', false)
-          .eq('is_deleted', false)
-          .order('created_at', { ascending: false })
-          .limit(10);
-
-        const total = newDms?.length || 0;
-        if (!initializedRef.current) {
-          lastMsgCountRef.current = total;
-          // Initialize notified set with existing unread IDs
-          newDms?.forEach(m => notifiedDmRef.current.add(m.id));
-        } else if (total > lastMsgCountRef.current && !messengerOpen) {
-          // Find truly new unread messages not yet notified
-          const newOnes = (newDms || []).filter(m => !notifiedDmRef.current.has(m.id));
-          if (newOnes.length > 0) {
-            newOnes.forEach(m => notifiedDmRef.current.add(m.id));
-            showBrowserNotification(`💬 ${newOnes.length} New Message${newOnes.length > 1 ? 's' : ''}`, {
-              body: 'You have unread messages in your inbox',
-              tag: `dm_${newOnes[0].id}`,
-              data: { url: '/messenger' },
-            });
-            playMessageSound();
-          }
-          lastMsgCountRef.current = total;
-        } else {
-          lastMsgCountRef.current = total;
-          // Add current IDs to notified set so they don't re-trigger
-          newDms?.forEach(m => notifiedDmRef.current.add(m.id));
-        }
-      }
-
-      // ── 3. New notifications ──
-      const { data: latestNotif } = await supabase
-        .from('notifications')
-        .select('id, title, body')
-        .or(`target_user_id.eq.${user.id},target_user_id.is.null`)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .single();
-
-      if (latestNotif) {
-        if (!initializedRef.current) {
-          lastNotifIdRef.current = latestNotif.id;
-        } else if (latestNotif.id !== lastNotifIdRef.current) {
-          lastNotifIdRef.current = latestNotif.id;
-          showBrowserNotification(latestNotif.title || '🔔 New Notification', {
-            body: latestNotif.body || '',
-            tag: `notif_${latestNotif.id}`,
-            data: { url: '/settings' },
-          });
-          playNotificationSound();
-        }
-      }
-
-      // ── 4. New VIP Room messages ──
+      // ── 2. New VIP Room messages ──
       const { data: latestVip } = await supabase
         .from('vip_messages')
         .select('id, message, user_profiles(username)')
@@ -240,6 +172,40 @@ function BackgroundPoller() {
     const interval = setInterval(poll, 30000);
     return () => clearInterval(interval);
   }, [user]);
+
+  // Direct messages and personal notifications arrive over Realtime instead of 30-second polling.
+  useEffect(() => {
+    if (!user) return;
+    const channel = supabase.channel('global-user-events:' + user.id)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'direct_messages' }, async payload => {
+        const msg = payload.new as { id: string; sender_id: string; conversation_id: string; message?: string | null; media_type?: string | null };
+        if (!msg?.id || msg.sender_id === user.id) return;
+        const messengerOpen = window.location.pathname === '/messenger';
+        if (messengerOpen) return;
+        const { data: sender } = await supabase.from('user_profiles').select('username,name').eq('id', msg.sender_id).maybeSingle();
+        const senderName = sender?.username || sender?.name || 'New message';
+        const preview = msg.message || (msg.media_type === 'audio' ? '🎤 Voice message' : '📎 Media attachment');
+        showBrowserNotification('💬 ' + senderName, {
+          body: preview.length > 90 ? preview.slice(0, 90) + '…' : preview,
+          tag: 'dm_' + msg.id,
+          data: { url: '/messenger' },
+        });
+        playMessageSound();
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, payload => {
+        const n = payload.new as { id: string; target_user_id?: string | null; title?: string; body?: string; type?: string };
+        if (!n?.id || (n.target_user_id && n.target_user_id !== user.id)) return;
+        if (window.location.pathname === '/notifications') return;
+        showBrowserNotification(n.title || 'VISION AVAX FOREX', {
+          body: n.body || 'You have a new notification',
+          tag: 'notif_' + n.id,
+          data: { url: '/notifications' },
+        });
+        playNotificationSound();
+      })
+      .subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [user?.id]);
 
   return null;
 }
