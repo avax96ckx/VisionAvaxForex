@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, Send, Image as ImageIcon, Crown, Lock,
@@ -92,12 +92,14 @@ function ConfirmDialog({ title, message, onConfirm, onCancel, danger = false }: 
 
 // ── File preview grid before send ──
 function MediaGrid({ files, onRemove }: { files: File[]; onRemove: (i: number) => void }) {
+  const previewUrls = useMemo(() => files.map(file => URL.createObjectURL(file)), [files]);
+  useEffect(() => () => previewUrls.forEach(url => URL.revokeObjectURL(url)), [previewUrls]);
   if (files.length === 0) return null;
   const cols = files.length === 1 ? 1 : files.length === 2 ? 2 : files.length <= 4 ? 2 : 3;
   return (
     <div className="grid gap-1 mb-2" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }}>
       {files.map((f, i) => {
-        const url = URL.createObjectURL(f);
+        const url = previewUrls[i];
         const isVideo = f.type.startsWith('video');
         return (
           <div key={i} className="relative rounded-xl overflow-hidden bg-muted" style={{ aspectRatio: '1' }}>
@@ -936,6 +938,7 @@ export default function Messenger() {
     void fetchConversations();
     const channel = supabase.channel('messenger-inbox:' + user.id)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'direct_messages' }, refresh)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'conversations' }, refresh)
       .subscribe(status => { if (status === 'SUBSCRIBED') refresh(); });
     return () => { alive = false; void supabase.removeChannel(channel); };
   }, [user?.id, hasAccess]);
