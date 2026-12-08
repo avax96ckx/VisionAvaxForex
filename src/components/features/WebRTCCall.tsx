@@ -159,10 +159,12 @@ export function ActiveCallScreen({
 
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const doneRef = useRef(false);
   const durationRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const ringTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sigPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const callIdRef = useRef(callId);
   const localUserIdRef = useRef(localUser.id);
@@ -185,6 +187,7 @@ export function ActiveCallScreen({
         audio: { echoCancellation: true, noiseSuppression: true },
         video: callType === 'video' ? { facingMode: 'user' } : false,
       });
+      if (doneRef.current) { stream.getTracks().forEach(track => track.stop()); return; }
       localStreamRef.current = stream;
       if (localVideoRef.current && callType === 'video') {
         localVideoRef.current.srcObject = stream;
@@ -192,7 +195,10 @@ export function ActiveCallScreen({
         localVideoRef.current.play().catch(() => {});
       }
     } catch (err: any) {
-      toast.error(`Media error: ${err.message}`);
+      toast.error(`Microphone/camera permission failed: ${err?.message || 'Please allow access and try again.'}`);
+      await supabase.from('calls').update({ status: 'ended', ended_at: new Date().toISOString() }).eq('id', _callId);
+      onEnd();
+      return;
     }
 
     // Set up peer connection
@@ -204,15 +210,27 @@ export function ActiveCallScreen({
     }
 
     pc.ontrack = async (e) => {
-      const stream = e.streams[0];
-      if (!stream || !remoteVideoRef.current) return;
-      remoteVideoRef.current.srcObject = stream;
+      const stream = e.streams?.[0] || new MediaStream([e.track]);
+      const mediaElement = callType === 'video' ? remoteVideoRef.current : remoteAudioRef.current;
+      if (!mediaElement) return;
+      if (mediaElement.srcObject !== stream) mediaElement.srcObject = stream;
       try {
-        await remoteVideoRef.current.play();
+        await mediaElement.play();
         setStatus('active');
-        durationRef.current = setInterval(() => setDuration(d => d + 1), 1000);
+        if (!durationRef.current) durationRef.current = setInterval(() => setDuration(d => d + 1), 1000);
+        setAudioBlocked(false);
       } catch {
         setAudioBlocked(true);
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (doneRef.current) return;
+      if (pc.connectionState === 'connected') {
+        setStatus('active');
+        if (!durationRef.current) durationRef.current = setInterval(() => setDuration(d => d + 1), 1000);
+      } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        if (pc.connectionState === 'failed') toast.error('Call connection failed. Check your internet and try again.');
       }
     };
 
@@ -237,12 +255,22 @@ export function ActiveCallScreen({
       // Create offer
       setStatus('ringing');
       try {
-        const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: callType === 'video' });
+        const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         await supabase.from('calls').update({
           offer: JSON.stringify(pc.localDescription),
           status: 'ringing',
         }).eq('id', _callId);
+        ringTimeoutRef.current = setTimeout(async () => {
+          if (doneRef.current) return;
+          const { data: latest } = await supabase.from('calls').select('status').eq('id', _callId).single();
+          if (latest?.status === 'ringing') {
+            await supabase.from('calls').update({ status: 'missed', ended_at: new Date().toISOString() }).eq('id', _callId);
+            cleanup();
+            toast.error('No answer. Call ended.');
+            onEnd();
+          }
+        }, 60000);
       } catch (err) {
         console.error('[Call] createOffer error:', err);
       }
@@ -258,7 +286,7 @@ export function ActiveCallScreen({
     if (!callRow) return;
 
     // Check if ended remotely
-    if (callRow.status === 'ended') {
+    if (['ended', 'declined', 'missed'].includes(callRow.status)) {
       cleanup();
       onEnd();
       return;
@@ -270,6 +298,7 @@ export function ActiveCallScreen({
       try {
         await pc.setRemoteDescription(new RTCSessionDescription(JSON.parse(callRow.offer)));
         ss.remoteDescSet = true;
+        if (ringTimeoutRef.current) clearTimeout(ringTimeoutRef.current);
         for (const c of ss.candidateQueue) {
           try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch {}
         }
@@ -291,6 +320,7 @@ export function ActiveCallScreen({
       try {
         await pc.setRemoteDescription(new RTCSessionDescription(JSON.parse(callRow.answer)));
         ss.remoteDescSet = true;
+        if (ringTimeoutRef.current) clearTimeout(ringTimeoutRef.current);
         for (const c of ss.candidateQueue) {
           try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch {}
         }
@@ -320,6 +350,7 @@ export function ActiveCallScreen({
     doneRef.current = true;
     if (sigPollRef.current) clearInterval(sigPollRef.current);
     if (durationRef.current) clearInterval(durationRef.current);
+    if (ringTimeoutRef.current) clearTimeout(ringTimeoutRef.current);
     pcRef.current?.close();
     localStreamRef.current?.getTracks().forEach(t => t.stop());
   }
@@ -362,8 +393,8 @@ export function ActiveCallScreen({
   }
 
   function unlockAudio() {
-    remoteVideoRef.current?.play().catch(() => {});
-    setAudioBlocked(false);
+    const media = callType === 'video' ? remoteVideoRef.current : remoteAudioRef.current;
+    media?.play().then(() => setAudioBlocked(false)).catch(() => setAudioBlocked(true));
   }
 
   const statusLabel = status === 'connecting' ? 'Connecting...' : status === 'ringing' ? 'Ringing...' : formatDuration(duration);
@@ -373,6 +404,9 @@ export function ActiveCallScreen({
       className="fixed inset-0 z-[9800] flex flex-col"
       style={{ background: callBg, paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'max(24px, env(safe-area-inset-bottom))' }}
     >
+      {/* Audio-only calls need a real playback element too; video is not rendered in that mode. */}
+      {callType === 'audio' && <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />}
+
       {/* Remote video or avatar */}
       {callType === 'video' ? (
         <video
@@ -512,7 +546,7 @@ export function useCall() {
 
   const startCall = useCallback(async (otherUser: UserProfile, callType: 'audio' | 'video') => {
     if (!user) return;
-    const { data: callRow } = await supabase.from('calls').insert({
+    const { data: callRow, error } = await supabase.from('calls').insert({
       caller_id: user.id,
       callee_id: otherUser.id,
       call_type: callType,
@@ -521,6 +555,10 @@ export function useCall() {
       callee_candidates: [],
     }).select('id').single();
 
+    if (error) {
+      toast.error(error.message.includes('calls') ? 'Calling is not ready yet. Please refresh and try again.' : error.message);
+      return;
+    }
     if (callRow) {
       setActiveCall({
         id: callRow.id,
@@ -579,7 +617,8 @@ export function GlobalCallListener() {
       }
     }
 
-    pollRef.current = setInterval(checkIncoming, 3000);
+    void checkIncoming();
+    pollRef.current = setInterval(checkIncoming, 2000);
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
   }, [user]);
 
