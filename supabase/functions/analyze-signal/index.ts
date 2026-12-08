@@ -130,11 +130,14 @@ RULES:
       const model = getVisionModel(keyEntry.provider);
       const apiUrl = `${getApiBaseUrl(keyEntry.provider)}/chat/completions`;
       const keyStart = Date.now();
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 30000);
 
       try {
         const res = await fetch(apiUrl, {
           method: 'POST',
           headers: buildHeaders(keyEntry.provider, keyEntry.key),
+          signal: controller.signal,
           body: JSON.stringify({
             model,
             messages: [{ role: 'system', content: systemPrompt }, userMsg],
@@ -173,12 +176,15 @@ RULES:
           });
         }
       } catch (netErr) {
-        console.warn(`analyze-signal: ❌ [${keyEntry.label}] network error — trying next`, String(netErr));
+        const errorText = controller.signal.aborted ? 'Request timed out after 30 seconds' : String(netErr);
+        console.warn(`analyze-signal: ❌ [${keyEntry.label}] network error — trying next`, errorText);
         logUsage(supabaseAdmin, {
           task_type: 'image', feature: 'analyze-signal',
           key_label: keyEntry.label, key_id: keyEntry.id, provider: keyEntry.provider,
-          success: false, error_msg: String(netErr).slice(0, 100),
+          success: false, error_msg: (controller.signal.aborted ? 'Request timed out after 30 seconds' : String(netErr)).slice(0, 100),
         });
+      } finally {
+        clearTimeout(timeoutId);
       }
     }
 
