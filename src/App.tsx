@@ -24,6 +24,7 @@ import TradingJournal from "./pages/TradingJournal";
 import Economic from './pages/Economic';
 import CoursesAIMentor from './pages/CoursesAIMentor';
 import NotFound from './pages/NotFound';
+import Notifications from './pages/Notifications';
 import Header from "@/components/layout/Header";
 import BottomNav from "@/components/layout/BottomNav";
 import WhatsAppButton from "@/components/layout/WhatsAppButton";
@@ -192,11 +193,11 @@ function BackgroundPoller() {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, payload => {
         const n = payload.new as { id: string; target_user_id?: string | null; title?: string; body?: string; type?: string };
         if (!n?.id || (n.target_user_id && n.target_user_id !== user.id)) return;
-        if (window.location.pathname === '/settings') return;
+        if (window.location.pathname === '/notifications') return;
         showBrowserNotification(n.title || 'VISION AVAX FOREX', {
           body: n.body || 'You have a new notification',
           tag: 'notif_' + n.id,
-          data: { url: '/settings' },
+          data: { url: '/notifications' },
         });
         playNotificationSound();
       })
@@ -241,6 +242,7 @@ function AppLayout() {
         <Route path="/settings" element={<Settings />} />
         <Route path="/admin" element={<Admin />} />
         <Route path="/messenger" element={<Messenger />} />
+        <Route path="/notifications" element={<Notifications />} />
         <Route path="/profile/:userId" element={<Profile />} />
         <Route path="/challenge" element={<TradingChallenge />} />
         <Route path="/avax-ai" element={<AVAXAIHub />} />
