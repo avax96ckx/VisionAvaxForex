@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { supabase } from '@/lib/supabase';
+import { supabase, ADMIN_EMAIL } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { User } from '@supabase/supabase-js';
 import { toast } from 'sonner';
@@ -14,7 +14,7 @@ function mapUser(user: User) {
     email: user.email!,
     username: user.user_metadata?.username || user.email!.split('@')[0],
     avatar: user.user_metadata?.avatar_url,
-    is_admin: user.email === 'visionavaxforex@gmail.com',
+    is_admin: user.email === ADMIN_EMAIL,
   };
 }
 
