@@ -305,11 +305,18 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
   const [showCallMenu, setShowCallMenu] = useState(false);
 
   useEffect(() => {
-    localStorage.setItem('vaf_active_dm_conversation', conversationId);
+    const publishActiveChat = () => localStorage.setItem('vaf_active_dm_conversation', JSON.stringify({
+      id: conversationId,
+      updatedAt: Date.now(),
+    }));
+    publishActiveChat();
+    const heartbeat = window.setInterval(publishActiveChat, 3000);
     return () => {
-      if (localStorage.getItem('vaf_active_dm_conversation') === conversationId) {
-        localStorage.removeItem('vaf_active_dm_conversation');
-      }
+      window.clearInterval(heartbeat);
+      try {
+        const active = JSON.parse(localStorage.getItem('vaf_active_dm_conversation') || 'null');
+        if (active?.id === conversationId) localStorage.removeItem('vaf_active_dm_conversation');
+      } catch { localStorage.removeItem('vaf_active_dm_conversation'); }
     };
   }, [conversationId]);
 
