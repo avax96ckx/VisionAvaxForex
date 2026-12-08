@@ -94,7 +94,7 @@ export default function Header() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => { void refresh(); })
       .subscribe();
     return () => { alive = false; void supabase.removeChannel(channel); };
-  }, [user?.id]);
+  }, [user?.id, location.pathname]);
 
   // Live unread-message badge (one aggregate count, no per-conversation polling).
   useEffect(() => {
