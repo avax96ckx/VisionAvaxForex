@@ -118,8 +118,8 @@ export function showBrowserNotification(
   // Use the registered service worker even before it becomes the current page controller.
   // This is more reliable on installed PWAs and mobile browsers.
   if ('serviceWorker' in navigator) {
-    void navigator.serviceWorker.ready
-      .then(registration => registration.showNotification(title, notificationOptions))
+    void navigator.serviceWorker.getRegistration()
+      .then(registration => registration ? registration.showNotification(title, notificationOptions) : showFallback())
       .catch(showFallback);
     return;
   }
