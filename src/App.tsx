@@ -177,8 +177,8 @@ function BackgroundPoller() {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'direct_messages' }, async payload => {
         const msg = payload.new as { id: string; sender_id: string; conversation_id: string; message?: string | null; media_type?: string | null };
         if (!msg?.id || msg.sender_id === user.id) return;
-        const messengerOpen = window.location.pathname === '/messenger';
-        if (messengerOpen) return;
+        const activeConversationId = localStorage.getItem('vaf_active_dm_conversation');
+        if (activeConversationId === msg.conversation_id) return;
         const { data: sender } = await supabase.from('user_profiles').select('username,name').eq('id', msg.sender_id).maybeSingle();
         const senderName = sender?.username || sender?.name || 'New message';
         const preview = msg.message || (msg.media_type === 'audio' ? '🎤 Voice message' : '📎 Media attachment');
