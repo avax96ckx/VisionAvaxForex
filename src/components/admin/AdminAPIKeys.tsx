@@ -467,7 +467,7 @@ export default function AdminAPIKeys() {
       { feature: 'AVAX AI Hub (Text/Gemini + fallback)', fn: 'avax-ai', body: { aiId: 'forex_basics', messages: [{ role: 'user', content: 'Say OK' }] } },
       { feature: 'Live Agent (Text/Gemini + fallback)', fn: 'live-agent', body: { messages: [{ role: 'user', content: 'Hi' }] } },
       { feature: 'Signal Analysis (Image/Gemini/OpenRouter)', fn: 'analyze-signal', body: { imageUrl: 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=300', mode: 'setup' } },
-      { feature: 'Challenge AI (Image/Gemini/OpenRouter)', fn: 'analyze-signal', body: { imageUrl: 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=300', mode: 'result' } },
+      { feature: 'Signal Result Image Analysis (Gemini/OpenRouter)', fn: 'analyze-signal', body: { imageUrl: 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=300', mode: 'result' } },
     ];
     setHealthResults(features.map(f => ({ feature: f.feature, status: 'testing' as const })));
     await Promise.all(
@@ -493,7 +493,7 @@ export default function AdminAPIKeys() {
       })
     );
     setRunningHealth(false);
-    toast.success('Health check complete');
+    toast.success('Health check complete. Challenge AI requires a real published challenge to test.');
   }
 
   const imageBackups = backupKeys.filter(k => k.task_type === 'image');
