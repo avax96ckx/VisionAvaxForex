@@ -158,7 +158,7 @@ ${customInstructions ? `\n## CUSTOM INSTRUCTIONS:\n${customInstructions}\n` : ''
 
   if (keyChain.length === 0) {
     return new Response(
-      JSON.stringify({ error: 'No API key configured. Add Groq key in Admin → API Keys.' }),
+      JSON.stringify({ error: 'No working AI provider key configured. Add a Gemini, Groq, or OpenRouter key in Admin → API Keys.' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }
@@ -236,7 +236,7 @@ ${customInstructions ? `\n## CUSTOM INSTRUCTIONS:\n${customInstructions}\n` : ''
 
   if (!rawText) {
     return new Response(
-      JSON.stringify({ error: 'All AI keys failed. Please update Groq key in Admin → API Keys.' }),
+      JSON.stringify({ error: 'All configured AI providers failed or reached their limits. Please check the provider keys and quotas in Admin → API Keys.' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }
