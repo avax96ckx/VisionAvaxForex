@@ -145,7 +145,7 @@ export default function Header() {
     notifOpenRef.current = false;
     setShowNotifications(false);
     setUnreadCount(0);
-    prevCount.current = 0;
+
     // Refresh cleared timestamp on close too
     localStorage.setItem(LS_NOTIF_CLEARED, String(Date.now()));
   }
@@ -337,7 +337,7 @@ export default function Header() {
           onClose={handleCloseNotifications}
           onBadgeReset={() => {
             setUnreadCount(0);
-            prevCount.current = 0;
+
           }}
         />
       )}
