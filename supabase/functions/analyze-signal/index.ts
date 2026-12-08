@@ -109,8 +109,8 @@ RULES:
       ],
     };
 
-    // ── Key chain: OpenRouter primary (+ env fallback + backups) ──
-    // resolveKeyChain now validates key formats — non-OpenRouter backup keys are auto-skipped
+    // ── Shared vision provider chain: Gemini/OpenRouter with automatic fallback ──
+    // Invalid or unsupported keys are skipped; failed providers fall through to the next key.
     const keyChain = resolveKeyChain(apiKeys, 'image', 'analyze-signal');
 
     if (keyChain.length === 0) {
@@ -126,9 +126,7 @@ RULES:
     let usedKeyEntry: typeof keyChain[number] | null = null;
 
     for (const keyEntry of keyChain) {
-      // getVisionModel returns:
-      // - 'google/gemini-2.5-flash' for openrouter
-      // - 'meta-llama/llama-4-scout-17b-16e-instruct' for groq (llama-3.2-11b deprecated)
+      // getVisionModel selects a Gemini or OpenRouter vision-capable model for this provider.
       const model = getVisionModel(keyEntry.provider);
       const apiUrl = `${getApiBaseUrl(keyEntry.provider)}/chat/completions`;
       const keyStart = Date.now();
