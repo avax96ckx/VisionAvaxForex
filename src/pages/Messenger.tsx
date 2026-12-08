@@ -36,6 +36,33 @@ function formatBytes(bytes: number) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+async function getOrCreateDirectConversation(userId: string, otherUserId: string) {
+  if (!userId || !otherUserId || userId === otherUserId) throw new Error('Choose another member to start a chat');
+  const participantOne = userId < otherUserId ? userId : otherUserId;
+  const participantTwo = userId < otherUserId ? otherUserId : userId;
+  const findExisting = () => supabase.from('conversations')
+    .select('*')
+    .eq('participant_one', participantOne)
+    .eq('participant_two', participantTwo)
+    .maybeSingle();
+
+  const first = await findExisting();
+  if (first.data) return first.data;
+
+  const created = await supabase.from('conversations')
+    .insert({ participant_one: participantOne, participant_two: participantTwo })
+    .select()
+    .single();
+  if (created.data) return created.data;
+
+  // Another device may have created the same pair at the same time.
+  if (created.error?.code === '23505') {
+    const retry = await findExisting();
+    if (retry.data) return retry.data;
+    if (retry.error) throw retry.error;
+  }
+  throw created.error || first.error || new Error('Could not create this conversation');
+}
 
 // ── Unread badge ──
 function UnreadBadge({ count }: { count: number }) {
@@ -477,12 +504,12 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
 
   async function forwardMessage(msg: DirectMessage, toUserId: string) {
     if (!user) return;
-    const p1 = user.id < toUserId ? user.id : toUserId;
-    const p2 = user.id < toUserId ? toUserId : user.id;
-    let { data: conv } = await supabase.from('conversations').select('*').eq('participant_one', p1).eq('participant_two', p2).single();
-    if (!conv) {
-      const { data: created } = await supabase.from('conversations').insert({ participant_one: p1, participant_two: p2 }).select().single();
-      conv = created;
+    let conv;
+    try {
+      conv = await getOrCreateDirectConversation(user.id, toUserId);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not open destination chat');
+      return;
     }
     if (conv) {
       await supabase.rpc('set_conversation_hidden', { p_conversation_id: conv.id, p_hidden: false });
@@ -956,20 +983,18 @@ export default function Messenger() {
 
   async function openOrCreateConversation(otherUserId: string) {
     if (!user) return;
-    const p1 = user.id < otherUserId ? user.id : otherUserId;
-    const p2 = user.id < otherUserId ? otherUserId : user.id;
-    let { data: existing } = await supabase.from('conversations').select('*').eq('participant_one', p1).eq('participant_two', p2).single();
-    if (!existing) {
-      const { data: created } = await supabase.from('conversations').insert({ participant_one: p1, participant_two: p2 }).select().single();
-      existing = created;
-    }
-    if (existing) {
+    try {
+      const existing = await getOrCreateDirectConversation(user.id, otherUserId);
       deletedConvIds.current.delete(existing.id);
       persistDeletedConvIds(deletedConvIds.current);
-      await supabase.rpc('set_conversation_hidden', { p_conversation_id: existing.id, p_hidden: false });
-      const { data: otherProfile } = await supabase.from('user_profiles').select('*').eq('id', otherUserId).single();
+      const { error: unhideError } = await supabase.rpc('set_conversation_hidden', { p_conversation_id: existing.id, p_hidden: false });
+      if (unhideError) throw unhideError;
+      const { data: otherProfile, error: profileError } = await supabase.from('user_profiles').select('*').eq('id', otherUserId).single();
+      if (profileError || !otherProfile) throw profileError || new Error('Member profile not found');
       setActiveConvId(existing.id);
       setActiveOtherUser(otherProfile);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not open this chat');
     }
   }
 
