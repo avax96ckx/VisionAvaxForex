@@ -6,6 +6,7 @@ import { Notification } from '@/types';
 
 // ── Stable read tracking: store read IDs + last-seen timestamp in localStorage
 const LS_READ_KEY = 'vaf_notif_read_ids';
+const LS_DELETED_KEY = 'vaf_notif_deleted_ids';
 const LS_CLEARED_KEY = 'vaf_notif_cleared_at'; // timestamp when user last cleared all
 
 function getReadIds(): Set<string> {
@@ -13,6 +14,12 @@ function getReadIds(): Set<string> {
 }
 function saveReadIds(ids: Set<string>) {
   try { localStorage.setItem(LS_READ_KEY, JSON.stringify(Array.from(ids).slice(-1000))); } catch {}
+}
+function getDeletedIds(): Set<string> {
+  try { return new Set(JSON.parse(localStorage.getItem(LS_DELETED_KEY) || '[]')); } catch { return new Set(); }
+}
+function saveDeletedIds(ids: Set<string>) {
+  try { localStorage.setItem(LS_DELETED_KEY, JSON.stringify(Array.from(ids).slice(-1000))); } catch {}
 }
 function getClearedAt(): number {
   return parseInt(localStorage.getItem(LS_CLEARED_KEY) || '0', 10);
@@ -50,7 +57,7 @@ export default function NotificationCenter({ onClose, onBadgeReset }: Props) {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
   // Track IDs we've locally deleted (so they don't reappear before DB confirm)
-  const localDeletedRef = useRef<Set<string>>(new Set());
+  const localDeletedRef = useRef<Set<string>>(getDeletedIds());
 
   useEffect(() => {
     if (!user) return;
@@ -117,6 +124,7 @@ export default function NotificationCenter({ onClose, onBadgeReset }: Props) {
   async function deleteNotification(id: string, e: React.MouseEvent) {
     e.stopPropagation();
     localDeletedRef.current.add(id);
+    saveDeletedIds(localDeletedRef.current);
     setNotifications(prev => prev.filter(n => n.id !== id));
     const target = notifications.find(item => item.id === id);
     if (target?.target_user_id === user?.id) {
@@ -129,6 +137,7 @@ export default function NotificationCenter({ onClose, onBadgeReset }: Props) {
     const readItems = notifications.filter(n => n.is_read);
     if (readItems.length === 0) return;
     readItems.forEach(n => localDeletedRef.current.add(n.id));
+    saveDeletedIds(localDeletedRef.current);
     setNotifications(prev => prev.filter(n => !n.is_read));
     const readIds = readItems.filter(n => n.target_user_id === user.id).map(n => n.id);
     if (readIds.length) await supabase.from('notifications').delete().in('id', readIds);
