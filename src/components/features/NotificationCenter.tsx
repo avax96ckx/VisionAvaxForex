@@ -55,11 +55,30 @@ export default function NotificationCenter({ onClose, onBadgeReset }: Props) {
 
   useEffect(() => {
     if (!user) return;
-    fetchNotifications();
-    // When panel opens: mark cleared timestamp so badge resets
+    let alive = true;
+    void fetchNotifications();
     saveClearedAt(Date.now());
     onBadgeReset?.();
-  }, [user]);
+    const channel = supabase.channel('notification-center:' + user.id)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, payload => {
+        if (!alive) return;
+        const row = payload.new as Notification;
+        if (row.target_user_id && row.target_user_id !== user.id) return;
+        setNotifications(prev => prev.some(item => item.id === row.id) ? prev : [row, ...prev].slice(0, 100));
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'notifications' }, payload => {
+        if (!alive) return;
+        const row = payload.new as Notification;
+        setNotifications(prev => prev.map(item => item.id === row.id ? { ...item, ...row } : item));
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'notifications' }, payload => {
+        if (!alive) return;
+        const old = payload.old as { id?: string };
+        if (old.id) setNotifications(prev => prev.filter(item => item.id !== old.id));
+      })
+      .subscribe();
+    return () => { alive = false; void supabase.removeChannel(channel); };
+  }, [user?.id]);
 
   async function fetchNotifications() {
     if (!user) return;
@@ -93,7 +112,10 @@ export default function NotificationCenter({ onClose, onBadgeReset }: Props) {
     e.stopPropagation();
     localDeletedRef.current.add(id);
     setNotifications(prev => prev.filter(n => n.id !== id));
-    await supabase.from('notifications').delete().eq('id', id);
+    const target = notifications.find(item => item.id === id);
+    if (target?.target_user_id === user?.id) {
+      await supabase.from('notifications').delete().eq('id', id);
+    }
   }
 
   async function deleteAllRead() {
@@ -102,15 +124,17 @@ export default function NotificationCenter({ onClose, onBadgeReset }: Props) {
     if (readItems.length === 0) return;
     readItems.forEach(n => localDeletedRef.current.add(n.id));
     setNotifications(prev => prev.filter(n => !n.is_read));
-    const readIds = readItems.map(n => n.id);
-    await supabase.from('notifications').delete().in('id', readIds);
+    const readIds = readItems.filter(n => n.target_user_id === user.id).map(n => n.id);
+    if (readIds.length) await supabase.from('notifications').delete().in('id', readIds);
     saveClearedAt(Date.now());
   }
 
   async function markRead(n: Notification) {
     if (n.is_read) return;
     setNotifications(prev => prev.map(item => item.id === n.id ? { ...item, is_read: true } : item));
-    await supabase.from('notifications').update({ is_read: true }).eq('id', n.id);
+    if (n.target_user_id === user?.id) {
+      await supabase.from('notifications').update({ is_read: true }).eq('id', n.id);
+    }
     // Save read ID locally too
     const ids = getReadIds();
     ids.add(n.id);
