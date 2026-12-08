@@ -139,9 +139,9 @@ export default function Auth() {
   const inputClass = "w-full bg-muted border border-border rounded-xl px-4 py-3.5 text-foreground placeholder-muted-foreground text-sm focus:border-primary outline-none transition-all";
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
+    <div className="auth-page min-h-screen bg-background flex flex-col">
       {/* Hero top */}
-      <div className="gradient-pink-dark px-6 pt-16 pb-14 relative overflow-hidden" style={authBgUrl ? { backgroundImage: `url(${authBgUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}}>
+      <div className="auth-hero gradient-pink-dark px-6 pt-16 pb-14 relative overflow-hidden" style={authBgUrl ? { backgroundImage: `url(${authBgUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}}>
         <div className="absolute inset-0">
           <div className="absolute top-6 right-6 w-36 h-36 rounded-full bg-white/10 blur-3xl" />
           <div className="absolute bottom-0 left-8 w-24 h-24 rounded-full bg-white/8 blur-2xl" />
@@ -177,8 +177,8 @@ export default function Auth() {
       </div>
 
       {/* Form card */}
-      <div className="flex-1 px-4 -mt-6 relative z-10">
-        <div className="bg-card border border-border/60 rounded-3xl p-6 shadow-2xl animate-slide-up">
+      <div className="auth-form-wrap flex-1 px-4 -mt-6 relative z-10 pb-8">
+        <div className="auth-card bg-card border border-border/60 rounded-3xl p-6 shadow-2xl animate-slide-up">
 
           {step === 'choice' && (
             <div className="space-y-3">
