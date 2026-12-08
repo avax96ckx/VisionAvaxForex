@@ -90,46 +90,40 @@ export function showBrowserNotification(
 ): void {
   if (!canShowBrowserNotification()) return;
 
-  try {
-    // Try service worker notification first (works even when page is closed)
-    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
-      navigator.serviceWorker.controller.postMessage({
-        type: 'SHOW_NOTIFICATION',
-        title,
-        options: {
-          body: options.body || '',
-          icon: options.icon || '/favicon.ico',
-          badge: options.badge || '/favicon.ico',
-          tag: options.tag || `vaf_${Date.now()}`,
-          data: { url: options.url || '/', ...options.data },
-          vibrate: [200, 100, 200],
-        },
-      });
-      return;
+  const notificationOptions = {
+    body: options.body || '',
+    icon: options.icon || '/og-image.jpg',
+    badge: options.badge || '/favicon.ico',
+    tag: options.tag || 'vaf_' + Date.now(),
+    silent: options.silent ?? false,
+    data: { url: options.url || '/', ...(options.data || {}) },
+    vibrate: [200, 100, 200] as number[],
+  };
+
+  const showFallback = () => {
+    try {
+      const notification = new Notification(title, notificationOptions);
+      window.setTimeout(() => notification.close(), 8000);
+      notification.onclick = () => {
+        window.focus();
+        const target = notification.data?.url;
+        if (target) window.location.href = target;
+        notification.close();
+      };
+    } catch (error) {
+      console.warn('Browser notification error:', error);
     }
+  };
 
-    // Fallback: direct Notification API (shows even when tab is visible)
-    const n = new Notification(title, {
-      body: options.body || '',
-      icon: options.icon || '/favicon.ico',
-      badge: options.badge || '/favicon.ico',
-      tag: options.tag || `vaf_${Date.now()}`,
-      silent: options.silent ?? false,
-      data: options.data,
-    });
-
-    // Auto-close after 6 seconds
-    setTimeout(() => n.close(), 6000);
-
-    // Focus window when clicked
-    n.onclick = () => {
-      window.focus();
-      if (options.url) window.location.href = options.url;
-      n.close();
-    };
-  } catch (e) {
-    console.warn('Browser notification error:', e);
+  // Use the registered service worker even before it becomes the current page controller.
+  // This is more reliable on installed PWAs and mobile browsers.
+  if ('serviceWorker' in navigator) {
+    void navigator.serviceWorker.ready
+      .then(registration => registration.showNotification(title, notificationOptions))
+      .catch(showFallback);
+    return;
   }
+  showFallback();
 }
 
 // ── Typed helper: General notification (Bell icon) ──
