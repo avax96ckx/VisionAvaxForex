@@ -40,15 +40,12 @@ const queryClient = new QueryClient();
 function BackgroundPoller() {
   const { user } = useAuth();
   const lastSignalIdRef = useRef<string | null>(null);
-  const lastMsgCountRef = useRef<number>(-1);
-  const lastNotifIdRef = useRef<string | null>(null);
   const lastVipMsgIdRef = useRef<string | null>(null);
   const lastMeetingIdRef = useRef<string | null>(null);
   const lastChallengeIdRef = useRef<string | null>(null);
   const lastChallengeStatusRef = useRef<string | null>(null);
   const initializedRef = useRef(false);
   // Track already-notified IDs to prevent duplicates
-  const notifiedDmRef = useRef<Set<string>>(new Set());
   const notifiedVipRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -195,11 +192,11 @@ function BackgroundPoller() {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, payload => {
         const n = payload.new as { id: string; target_user_id?: string | null; title?: string; body?: string; type?: string };
         if (!n?.id || (n.target_user_id && n.target_user_id !== user.id)) return;
-        if (window.location.pathname === '/notifications') return;
+        if (window.location.pathname === '/settings') return;
         showBrowserNotification(n.title || 'VISION AVAX FOREX', {
           body: n.body || 'You have a new notification',
           tag: 'notif_' + n.id,
-          data: { url: '/notifications' },
+          data: { url: '/settings' },
         });
         playNotificationSound();
       })
