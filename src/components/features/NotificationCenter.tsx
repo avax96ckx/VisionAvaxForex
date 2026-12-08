@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef } from 'react';
-import { playNotificationSound } from '@/lib/notificationSound';
 import { Bell, X, CheckCheck, TrendingUp, Crown, Info, Megaphone, Trash2, BookOpen, MessageCircle } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -91,7 +90,14 @@ export default function NotificationCenter({ onClose, onBadgeReset }: Props) {
 
     if (data) {
       // Filter out locally deleted ones
-      const filtered = (data as Notification[]).filter(n => !localDeletedRef.current.has(n.id));
+      const locallyRead = getReadIds();
+      const clearedAt = getClearedAt();
+      const filtered = (data as Notification[])
+        .filter(n => !localDeletedRef.current.has(n.id))
+        .map(n => ({
+          ...n,
+          is_read: n.is_read || (n.target_user_id !== user.id && (locallyRead.has(n.id) || new Date(n.created_at).getTime() <= clearedAt)),
+        }));
       setNotifications(filtered);
     }
     setLoading(false);
