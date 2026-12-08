@@ -187,6 +187,7 @@ export function ActiveCallScreen({
         audio: { echoCancellation: true, noiseSuppression: true },
         video: callType === 'video' ? { facingMode: 'user' } : false,
       });
+      if (doneRef.current) { stream.getTracks().forEach(track => track.stop()); return; }
       localStreamRef.current = stream;
       if (localVideoRef.current && callType === 'video') {
         localVideoRef.current.srcObject = stream;
