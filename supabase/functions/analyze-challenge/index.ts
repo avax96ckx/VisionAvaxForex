@@ -84,7 +84,7 @@ serve(async (req) => {
 
     if (keyChain.length === 0) {
       return new Response(
-        JSON.stringify({ error: 'No valid OpenRouter API key configured. Go to Admin → API Keys → Save an OpenRouter key (sk-or-v1-...).' }),
+        JSON.stringify({ error: 'No valid vision provider key configured. Add a Google Gemini or OpenRouter key in Admin → API Keys.' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -182,7 +182,7 @@ For pips calculation:
       }
 
       if (!submissionProcessed) {
-        console.error(`analyze-challenge: all keys failed for sub ${sub.id}`);
+        console.error(`analyze-challenge: all configured vision providers failed for sub ${sub.id}`);
         continue;
       }
 
