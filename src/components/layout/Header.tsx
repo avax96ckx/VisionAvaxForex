@@ -7,8 +7,6 @@ import VIPBadge from '@/components/features/VIPBadge';
 import type { BadgeStyle } from '@/types';
 import { isVIPActive, supabase } from '@/lib/supabase';
 import { useState, useEffect, useRef } from 'react';
-import { playNotificationSound } from '@/lib/notificationSound';
-import { requestBrowserNotificationPermission, notifyGeneral, notifyDirectMessage } from '@/lib/browserNotifications';
 
 // ── Persist read DM conversations so badge doesn't bounce back ──
 const LS_DM_READ_KEY = 'vaf_dm_read_conv_map';
@@ -51,7 +49,6 @@ export default function Header() {
   });
   const [logoUrl, setLogoUrl] = useState('');
   const [siteName, setSiteName] = useState('VISION AVAX FOREX');
-  const prevDMs = useRef(0);
   // Track whether notification panel is currently open
   const notifOpenRef = useRef(false);
 
@@ -69,12 +66,7 @@ export default function Header() {
       });
   }, []);
 
-  // Request browser notification permission once on mount
-  useEffect(() => {
-    if (user) {
-      requestBrowserNotificationPermission();
-    }
-  }, [user]);
+
 
   // Live notification badge; popup/sound delivery is handled once by the global Realtime listener.
   useEffect(() => {
