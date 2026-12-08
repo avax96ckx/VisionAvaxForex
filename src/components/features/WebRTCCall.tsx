@@ -159,6 +159,7 @@ export function ActiveCallScreen({
 
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const doneRef = useRef(false);
@@ -204,15 +205,27 @@ export function ActiveCallScreen({
     }
 
     pc.ontrack = async (e) => {
-      const stream = e.streams[0];
-      if (!stream || !remoteVideoRef.current) return;
-      remoteVideoRef.current.srcObject = stream;
+      const stream = e.streams?.[0] || new MediaStream([e.track]);
+      const mediaElement = callType === 'video' ? remoteVideoRef.current : remoteAudioRef.current;
+      if (!mediaElement) return;
+      if (mediaElement.srcObject !== stream) mediaElement.srcObject = stream;
       try {
-        await remoteVideoRef.current.play();
+        await mediaElement.play();
         setStatus('active');
-        durationRef.current = setInterval(() => setDuration(d => d + 1), 1000);
+        if (!durationRef.current) durationRef.current = setInterval(() => setDuration(d => d + 1), 1000);
+        setAudioBlocked(false);
       } catch {
         setAudioBlocked(true);
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (doneRef.current) return;
+      if (pc.connectionState === 'connected') {
+        setStatus('active');
+        if (!durationRef.current) durationRef.current = setInterval(() => setDuration(d => d + 1), 1000);
+      } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        if (pc.connectionState === 'failed') toast.error('Call connection failed. Check your internet and try again.');
       }
     };
 
@@ -237,7 +250,7 @@ export function ActiveCallScreen({
       // Create offer
       setStatus('ringing');
       try {
-        const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: callType === 'video' });
+        const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         await supabase.from('calls').update({
           offer: JSON.stringify(pc.localDescription),
@@ -362,8 +375,8 @@ export function ActiveCallScreen({
   }
 
   function unlockAudio() {
-    remoteVideoRef.current?.play().catch(() => {});
-    setAudioBlocked(false);
+    const media = callType === 'video' ? remoteVideoRef.current : remoteAudioRef.current;
+    media?.play().then(() => setAudioBlocked(false)).catch(() => setAudioBlocked(true));
   }
 
   const statusLabel = status === 'connecting' ? 'Connecting...' : status === 'ringing' ? 'Ringing...' : formatDuration(duration);
@@ -373,6 +386,9 @@ export function ActiveCallScreen({
       className="fixed inset-0 z-[9800] flex flex-col"
       style={{ background: callBg, paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'max(24px, env(safe-area-inset-bottom))' }}
     >
+      {/* Audio-only calls need a real playback element too; video is not rendered in that mode. */}
+      {callType === 'audio' && <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />}
+
       {/* Remote video or avatar */}
       {callType === 'video' ? (
         <video
@@ -512,7 +528,7 @@ export function useCall() {
 
   const startCall = useCallback(async (otherUser: UserProfile, callType: 'audio' | 'video') => {
     if (!user) return;
-    const { data: callRow } = await supabase.from('calls').insert({
+    const { data: callRow, error } = await supabase.from('calls').insert({
       caller_id: user.id,
       callee_id: otherUser.id,
       call_type: callType,
@@ -521,6 +537,10 @@ export function useCall() {
       callee_candidates: [],
     }).select('id').single();
 
+    if (error) {
+      toast.error(error.message.includes('calls') ? 'Calling is not ready yet. Please refresh and try again.' : error.message);
+      return;
+    }
     if (callRow) {
       setActiveCall({
         id: callRow.id,
@@ -579,7 +599,8 @@ export function GlobalCallListener() {
       }
     }
 
-    pollRef.current = setInterval(checkIncoming, 3000);
+    void checkIncoming();
+    pollRef.current = setInterval(checkIncoming, 2000);
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
   }, [user]);
 
