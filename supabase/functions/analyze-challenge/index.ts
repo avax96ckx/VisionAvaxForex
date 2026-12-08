@@ -119,11 +119,14 @@ For pips calculation:
         const model = getVisionModel(keyEntry.provider);
         const apiUrl = `${getApiBaseUrl(keyEntry.provider)}/chat/completions`;
         const keyStart = Date.now();
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 30000);
 
         try {
           const response = await fetch(apiUrl, {
             method: 'POST',
             headers: buildHeaders(keyEntry.provider, keyEntry.key),
+            signal: controller.signal,
             body: JSON.stringify({
               model,
               messages: [
@@ -149,10 +152,20 @@ For pips calculation:
           if (response.ok) {
             const aiData = await response.json();
             const content = aiData.choices?.[0]?.message?.content || '';
+            let parsedResult: any = null;
             try {
-              const jsonMatch = content.match(/\{[^}]+\}/);
-              if (jsonMatch) result = JSON.parse(jsonMatch[0]);
-            } catch { /* use default */ }
+              const jsonMatch = content.match(/\{[\s\S]*\}/);
+              if (jsonMatch) parsedResult = JSON.parse(jsonMatch[0]);
+            } catch { /* try the next provider on invalid JSON */ }
+            if (!parsedResult || typeof parsedResult.is_win !== 'boolean' || !Number.isFinite(Number(parsedResult.pips))) {
+              logUsage(supabase, {
+                task_type: 'image', feature: 'analyze-challenge',
+                key_label: keyEntry.label, key_id: keyEntry.id, provider: keyEntry.provider,
+                success: false, latency_ms: keyLatency, error_msg: 'Empty or invalid JSON response',
+              });
+              continue;
+            }
+            result = { is_win: parsedResult.is_win, pips: Number(parsedResult.pips) };
             logUsage(supabase, {
               task_type: 'image', feature: 'analyze-challenge',
               key_label: keyEntry.label, key_id: keyEntry.id, provider: keyEntry.provider,
@@ -172,12 +185,15 @@ For pips calculation:
             });
           }
         } catch (err) {
-          console.error(`analyze-challenge: ❌ [${keyEntry.label}] error — trying next`, err);
+          const errorText = controller.signal.aborted ? 'Request timed out after 30 seconds' : String(err);
+          console.error(`analyze-challenge: ❌ [${keyEntry.label}] error — trying next`, errorText);
           logUsage(supabase, {
             task_type: 'image', feature: 'analyze-challenge',
             key_label: keyEntry.label, key_id: keyEntry.id, provider: keyEntry.provider,
-            success: false, error_msg: String(err).slice(0, 100),
+            success: false, error_msg: (controller.signal.aborted ? 'Request timed out after 30 seconds' : String(err)).slice(0, 100),
           });
+        } finally {
+          clearTimeout(timeoutId);
         }
       }
 
