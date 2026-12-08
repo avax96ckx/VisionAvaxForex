@@ -17,6 +17,7 @@ interface AuthContextType {
   login: (user: AuthUser) => void;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  onlineUserIds: string[];
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -31,6 +32,7 @@ const AuthContext = createContext<AuthContextType>({
   login: () => {},
   logout: async () => {},
   refreshProfile: async () => {},
+  onlineUserIds: [],
 });
 
 function mapUser(user: User): AuthUser {
@@ -46,6 +48,7 @@ function mapUser(user: User): AuthUser {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     return (localStorage.getItem('vaf_theme') as 'dark' | 'light') || 'dark';
@@ -168,35 +171,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(interval);
   }, [user, fetchProfile]);
 
-  // Real online/offline tracking — updates DB on visibility change and heartbeat
+  // Realtime Presence is the source of truth for who is currently connected.
+  // The database heartbeat is retained only as a last-seen fallback for offline users.
   useEffect(() => {
-    if (!user) return;
+    if (!user?.id) {
+      setOnlineUserIds([]);
+      return;
+    }
     const uid = user.id;
+    let alive = true;
+    const channel = supabase.channel('vaf:online', {
+      config: { private: true, presence: { key: uid } },
+    });
 
-    // Mark online immediately
-    supabase.from('user_profiles').update({ is_online: true, last_seen: new Date().toISOString() }).eq('id', uid);
-
-    // Visibility change handler
-    const onVisibility = () => {
-      const online = !document.hidden;
-      supabase.from('user_profiles').update({ is_online: online, last_seen: new Date().toISOString() }).eq('id', uid);
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-
-    // Heartbeat every 45s while tab is visible
-    const heartbeat = setInterval(() => {
-      if (!document.hidden) {
-        supabase.from('user_profiles').update({ is_online: true, last_seen: new Date().toISOString() }).eq('id', uid);
+    const publishHeartbeat = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        void supabase.from('user_profiles').update({
+          is_online: true,
+          last_seen: new Date().toISOString(),
+        }).eq('id', uid);
       }
-    }, 45000);
+    };
+
+    channel.on('presence', { event: 'sync' }, () => {
+      if (!alive) return;
+      const state = channel.presenceState();
+      setOnlineUserIds(Object.keys(state));
+    }).subscribe(async status => {
+      if (status === 'SUBSCRIBED' && alive) {
+        await channel.track({
+          user_id: uid,
+          username: user.username,
+          online_at: new Date().toISOString(),
+        });
+        publishHeartbeat();
+      }
+    });
+
+    const heartbeat = window.setInterval(publishHeartbeat, 60000);
+    const onVisible = () => { if (document.visibilityState === 'visible') publishHeartbeat(); };
+    document.addEventListener('visibilitychange', onVisible);
 
     return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
-      clearInterval(heartbeat);
-      // Set offline on unmount/logout
-      supabase.from('user_profiles').update({ is_online: false, last_seen: new Date().toISOString() }).eq('id', uid);
+      alive = false;
+      window.clearInterval(heartbeat);
+      document.removeEventListener('visibilitychange', onVisible);
+      setOnlineUserIds(prev => prev.filter(id => id !== uid));
+      void supabase.removeChannel(channel);
+      // Do not force the DB flag offline here: another tab/device may still be online.
+      // Realtime Presence automatically removes disconnected clients; last_seen is the fallback.
     };
-  }, [user?.id]);
+  }, [user?.id, user?.username]);
 
   const login = (authUser: AuthUser) => setUser(authUser);
 
@@ -244,7 +269,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [fetchProfile]);
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, isAdmin: user?.is_admin ?? false, theme, toggleTheme, lang, setLang, login, logout, refreshProfile }}>
+    <AuthContext.Provider value={{ user, profile, loading, isAdmin: user?.is_admin ?? false, theme, toggleTheme, lang, setLang, login, logout, refreshProfile, onlineUserIds }}>
       {children}
     </AuthContext.Provider>
   );

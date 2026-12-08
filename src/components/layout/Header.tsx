@@ -7,8 +7,6 @@ import VIPBadge from '@/components/features/VIPBadge';
 import type { BadgeStyle } from '@/types';
 import { isVIPActive, supabase } from '@/lib/supabase';
 import { useState, useEffect, useRef } from 'react';
-import { playNotificationSound } from '@/lib/notificationSound';
-import { requestBrowserNotificationPermission, notifyGeneral, notifyDirectMessage } from '@/lib/browserNotifications';
 
 // ── Persist read DM conversations so badge doesn't bounce back ──
 const LS_DM_READ_KEY = 'vaf_dm_read_conv_map';
@@ -29,14 +27,17 @@ const LS_NOTIF_CLEARED = 'vaf_notif_cleared_at';
 function getNotifClearedAt(): number {
   return parseInt(localStorage.getItem(LS_NOTIF_CLEARED) || '0', 10);
 }
+function getLocalNotificationIds(key: string): Set<string> {
+  try { return new Set(JSON.parse(localStorage.getItem(key) || '[]')); } catch { return new Set(); }
+}
 
 export default function Header() {
-  const { user, profile, isAdmin, theme } = useAuth();
+  const { user, profile, isAdmin, theme, onlineUserIds } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [unreadCount, setUnreadCount] = useState(0);
   const [unreadDMs, setUnreadDMs] = useState(0);
-  const [onlineCount, setOnlineCount] = useState(0);
+  const onlineCount = onlineUserIds.length;
   const [showNotifications, setShowNotifications] = useState(false);
   const [showVIPSelector, setShowVIPSelector] = useState(false);
   const [showHeader, setShowHeader] = useState(true);
@@ -51,10 +52,6 @@ export default function Header() {
   });
   const [logoUrl, setLogoUrl] = useState('');
   const [siteName, setSiteName] = useState('VISION AVAX FOREX');
-  const prevCount = useRef(0);
-  const prevDMs = useRef(0);
-  const prevNotifDataRef = useRef<{id:string;title:string;body:string}[]>([]);
-  const prevDMSendersRef = useRef<Record<string,string>>({});
   // Track whether notification panel is currently open
   const notifOpenRef = useRef(false);
 
@@ -72,157 +69,65 @@ export default function Header() {
       });
   }, []);
 
-  // Request browser notification permission once on mount
-  useEffect(() => {
-    if (user) {
-      requestBrowserNotificationPermission();
-    }
-  }, [user]);
 
-  // Online members count
-  useEffect(() => {
-    const fetchOnline = async () => {
-      const { count } = await supabase
-        .from('user_profiles')
-        .select('id', { count: 'exact', head: true })
-        .eq('is_online', true);
-      setOnlineCount(count || 0);
-    };
-    fetchOnline();
-    const iv = setInterval(fetchOnline, 30000);
-    return () => clearInterval(iv);
-  }, []);
 
-  // ── Notification badge: only count notifications created AFTER last cleared ──
+  // Live notification badge; popup/sound delivery is handled once by the global Realtime listener.
   useEffect(() => {
-    if (!user) return;
-    const check = async () => {
-      // If notification panel is open, always show 0
-      if (notifOpenRef.current) { setUnreadCount(0); return; }
-
+    if (!user) { setUnreadCount(0); return; }
+    let alive = true;
+    if (location.pathname === '/notifications') { setUnreadCount(0); return; }
+    const refresh = async () => {
       const clearedAt = getNotifClearedAt();
-      const { count } = await supabase
-        .from('notifications')
-        .select('id', { count: 'exact', head: true })
+      const { data } = await supabase.from('notifications')
+        .select('id,target_user_id')
         .eq('is_read', false)
-        .or(`target_user_id.eq.${user.id},target_user_id.is.null`)
-        .gt('created_at', new Date(clearedAt).toISOString());
-
-      const n = count || 0;
-      // Play sound + browser notification when new notifications arrive
-      if (n > prevCount.current && prevCount.current >= 0 && !notifOpenRef.current) {
-        playNotificationSound();
-        // Fetch the new notifications to show browser popup
-        const { data: newNotifs } = await supabase
-          .from('notifications')
-          .select('id,title,body,type')
-          .eq('is_read', false)
-          .or(`target_user_id.eq.${user.id},target_user_id.is.null`)
-          .gt('created_at', new Date(getNotifClearedAt()).toISOString())
-          .order('created_at', { ascending: false })
-          .limit(3);
-        if (newNotifs) {
-          const knownIds = new Set(prevNotifDataRef.current.map(x => x.id));
-          newNotifs.filter(nn => !knownIds.has(nn.id)).forEach(nn => {
-            notifyGeneral(nn.title, nn.body, nn.type || 'general');
-          });
-          prevNotifDataRef.current = newNotifs;
-        }
-      }
-      prevCount.current = n;
-      setUnreadCount(n);
+        .or('target_user_id.eq.' + user.id + ',target_user_id.is.null')
+        .gt('created_at', new Date(clearedAt).toISOString())
+        .limit(1000);
+      const locallyRead = getLocalNotificationIds('vaf_notif_read_ids');
+      const locallyDeleted = getLocalNotificationIds('vaf_notif_deleted_ids');
+      const count = (data || []).filter(n => !locallyDeleted.has(n.id) && !(n.target_user_id === null && locallyRead.has(n.id))).length;
+      if (alive) setUnreadCount(notifOpenRef.current ? 0 : count);
     };
-    check();
-    const interval = setInterval(check, 20000);
-    return () => clearInterval(interval);
-  }, [user]);
+    void refresh();
+    const channel = supabase.channel('header-notifications:' + user.id)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => { void refresh(); })
+      .subscribe();
+    return () => { alive = false; void supabase.removeChannel(channel); };
+  }, [user?.id, location.pathname]);
 
-  // DM badge
+  // Live unread-message badge (one aggregate count, no per-conversation polling).
   useEffect(() => {
-    if (!user) return;
-    const checkDMs = async () => {
-      if (location.pathname === '/messenger') {
-        setUnreadDMs(0);
-        prevDMs.current = 0;
-        return;
-      }
-      const { data: convs } = await supabase
-        .from('conversations').select('id,last_message_at')
-        .or(`participant_one.eq.${user.id},participant_two.eq.${user.id}`);
-      if (!convs) return;
-
-      const readMap = getDMReadMap();
-      let total = 0;
-
-      await Promise.all(convs.map(async (c) => {
-        const lastRead = readMap[c.id] || 0;
-        const lastMsgAt = c.last_message_at ? new Date(c.last_message_at).getTime() : 0;
-        if (lastRead >= lastMsgAt) return;
-
-        const { count } = await supabase.from('direct_messages')
-          .select('id', { count: 'exact', head: true })
-          .eq('conversation_id', c.id)
-          .neq('sender_id', user.id)
-          .eq('is_read', false)
-          .eq('is_deleted', false);
-        if ((count || 0) > 0) total += count || 0;
-      }));
-
-      if (total > prevDMs.current && prevDMs.current >= 0) {
-        playNotificationSound();
-        // Browser notification for new DM
-        // Find conversations with new messages to show sender name
-        for (const c of convs) {
-          const lastRead = readMap[c.id] || 0;
-          const lastMsgAt = c.last_message_at ? new Date(c.last_message_at).getTime() : 0;
-          if (lastRead >= lastMsgAt) continue;
-          const { data: latestMsg } = await supabase
-            .from('direct_messages')
-            .select('message, media_type, sender_id, user_profiles(username)')
-            .eq('conversation_id', c.id)
-            .neq('sender_id', user.id)
-            .eq('is_read', false)
-            .eq('is_deleted', false)
-            .order('created_at', { ascending: false })
-            .limit(1)
-            .single();
-          if (latestMsg) {
-            const senderName = (latestMsg as any).user_profiles?.username || 'Member';
-            const preview = latestMsg.message || (latestMsg.media_type === 'audio' ? '🎤 Voice note' : '📎 Media');
-            notifyDirectMessage(senderName, preview);
-          }
-        }
-      }
-      prevDMs.current = total;
-      setUnreadDMs(total);
+    if (!user) { setUnreadDMs(0); return; }
+    let alive = true;
+    const refresh = async () => {
+      if (location.pathname === '/messenger') { setUnreadDMs(0); return; }
+      const { data: convs } = await supabase.from('conversations')
+        .select('id,participant_one_hidden,participant_two_hidden,participant_one,participant_two')
+        .or('participant_one.eq.' + user.id + ',participant_two.eq.' + user.id);
+      if (!convs?.length) { if (alive) setUnreadDMs(0); return; }
+      const visibleIds = convs.filter(c => c.participant_one === user.id ? !c.participant_one_hidden : !c.participant_two_hidden).map(c => c.id);
+      if (!visibleIds.length) { if (alive) setUnreadDMs(0); return; }
+      const { count } = await supabase.from('direct_messages')
+        .select('id', { count: 'exact', head: true })
+        .in('conversation_id', visibleIds)
+        .neq('sender_id', user.id)
+        .eq('is_read', false)
+        .eq('is_deleted', false);
+      if (alive) setUnreadDMs(count || 0);
     };
-    checkDMs();
-    const interval = setInterval(checkDMs, 20000);
-    return () => clearInterval(interval);
-  }, [user, location.pathname]);
+    void refresh();
+    const channel = supabase.channel('header-dm-badge:' + user.id)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'direct_messages' }, () => { void refresh(); })
+      .subscribe();
+    return () => { alive = false; void supabase.removeChannel(channel); };
+  }, [user?.id, location.pathname]);
 
-  // Mark all DMs read when navigating to messenger
-  useEffect(() => {
-    if (location.pathname === '/messenger' && user) {
-      setUnreadDMs(0);
-      prevDMs.current = 0;
-      supabase.from('conversations')
-        .select('id,last_message_at')
-        .or(`participant_one.eq.${user.id},participant_two.eq.${user.id}`)
-        .then(({ data }) => {
-          if (!data) return;
-          const map = getDMReadMap();
-          const nowTs = Date.now() + 5000;
-          data.forEach(c => { map[c.id] = nowTs; });
-          setDMReadMap(map);
-        });
-    }
-  }, [location.pathname, user]);
+
 
   function handleOpenNotifications() {
     notifOpenRef.current = true;
     setUnreadCount(0);
-    prevCount.current = 0;
     // Save cleared timestamp so next poll starts from now
     localStorage.setItem(LS_NOTIF_CLEARED, String(Date.now()));
     setShowNotifications(true);
@@ -232,7 +137,7 @@ export default function Header() {
     notifOpenRef.current = false;
     setShowNotifications(false);
     setUnreadCount(0);
-    prevCount.current = 0;
+
     // Refresh cleared timestamp on close too
     localStorage.setItem(LS_NOTIF_CLEARED, String(Date.now()));
   }
@@ -244,6 +149,7 @@ export default function Header() {
   if (
     location.pathname === '/vip' ||
     location.pathname === '/messenger' ||
+    location.pathname === '/notifications' ||
     location.pathname.startsWith('/courses/') ||
     location.pathname.startsWith('/profile/') ||
     !showHeader
@@ -424,7 +330,7 @@ export default function Header() {
           onClose={handleCloseNotifications}
           onBadgeReset={() => {
             setUnreadCount(0);
-            prevCount.current = 0;
+
           }}
         />
       )}

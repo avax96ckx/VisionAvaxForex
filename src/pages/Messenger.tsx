@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, Send, Image as ImageIcon, Crown, Lock,
@@ -35,6 +35,33 @@ function formatTimeFull(ts: string) {
 function formatBytes(bytes: number) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+async function getOrCreateDirectConversation(userId: string, otherUserId: string) {
+  if (!userId || !otherUserId || userId === otherUserId) throw new Error('Choose another member to start a chat');
+  const participantOne = userId < otherUserId ? userId : otherUserId;
+  const participantTwo = userId < otherUserId ? otherUserId : userId;
+  const findExisting = () => supabase.from('conversations')
+    .select('*')
+    .eq('participant_one', participantOne)
+    .eq('participant_two', participantTwo)
+    .maybeSingle();
+
+  const first = await findExisting();
+  if (first.data) return first.data;
+
+  const created = await supabase.from('conversations')
+    .insert({ participant_one: participantOne, participant_two: participantTwo })
+    .select()
+    .single();
+  if (created.data) return created.data;
+
+  // Another device may have created the same pair at the same time.
+  if (created.error?.code === '23505') {
+    const retry = await findExisting();
+    if (retry.data) return retry.data;
+    if (retry.error) throw retry.error;
+  }
+  throw created.error || first.error || new Error('Could not create this conversation');
 }
 
 // ── Unread badge ──
@@ -92,12 +119,14 @@ function ConfirmDialog({ title, message, onConfirm, onCancel, danger = false }: 
 
 // ── File preview grid before send ──
 function MediaGrid({ files, onRemove }: { files: File[]; onRemove: (i: number) => void }) {
+  const previewUrls = useMemo(() => files.map(file => URL.createObjectURL(file)), [files]);
+  useEffect(() => () => previewUrls.forEach(url => URL.revokeObjectURL(url)), [previewUrls]);
   if (files.length === 0) return null;
   const cols = files.length === 1 ? 1 : files.length === 2 ? 2 : files.length <= 4 ? 2 : 3;
   return (
     <div className="grid gap-1 mb-2" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }}>
       {files.map((f, i) => {
-        const url = URL.createObjectURL(f);
+        const url = previewUrls[i];
         const isVideo = f.type.startsWith('video');
         return (
           <div key={i} className="relative rounded-xl overflow-hidden bg-muted" style={{ aspectRatio: '1' }}>
@@ -177,6 +206,7 @@ function NewChatPopup({ currentUserId, lang, onSelect, onClose }: {
   onSelect: (userId: string) => void; onClose: () => void;
 }) {
   const [members, setMembers] = useState<UserProfile[]>([]);
+  const { onlineUserIds } = useAuth();
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
 
@@ -215,14 +245,14 @@ function NewChatPopup({ currentUserId, lang, onSelect, onClose }: {
                       <div className="w-11 h-11 rounded-full overflow-hidden bg-muted gradient-pink flex items-center justify-center">
                         {member.avatar_url ? <img src={member.avatar_url} alt="" className="w-full h-full object-cover" /> : <span className="text-sm font-black text-white">{(member.username || '?')[0].toUpperCase()}</span>}
                       </div>
-                      {member.is_online && <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-green-400 border-2 border-background" />}
+                      {(onlineUserIds.includes(member.id) || (!!member.last_seen && Date.now() - new Date(member.last_seen).getTime() < 90000)) && <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-green-400 border-2 border-background" />}
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5 mb-0.5">
                         <p className="font-bold text-foreground text-sm truncate">{member.username || member.full_name || 'Member'}</p>
                         {member.blue_tick && <VIPBadge size="xs" badgeStyle={mBadge} />}
                       </div>
-                      <p className="text-xs text-muted-foreground">{member.is_online ? `🟢 ${t(lang, 'online')}` : t(lang, 'offline')}</p>
+                      <p className="text-xs text-muted-foreground">{onlineUserIds.includes(member.id) || (!!member.last_seen && Date.now() - new Date(member.last_seen).getTime() < 90000) ? '🟢 ' + t(lang, 'online') : t(lang, 'offline')}</p>
                     </div>
                     {member.is_vip && <Crown className="w-4 h-4 text-primary flex-shrink-0" />}
                   </button>
@@ -245,7 +275,7 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
   onBack: () => void;
   onDelete: () => void;
 }) {
-  const { user, lang } = useAuth();
+  const { user, lang, onlineUserIds } = useAuth();
   const navigate = useNavigate();
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [text, setText] = useState('');
@@ -263,8 +293,9 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typingExpiryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dmChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const lastTypingSentRef = useRef<number>(0);
   const touchStartX = useRef<number>(0);
   const touchMsgId = useRef<string | null>(null);
@@ -273,36 +304,65 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
   const { startCall, activeCall, setActiveCall, callBg } = useCall();
   const [showCallMenu, setShowCallMenu] = useState(false);
 
+  useEffect(() => {
+    const publishActiveChat = () => localStorage.setItem('vaf_active_dm_conversation', JSON.stringify({
+      id: conversationId,
+      updatedAt: Date.now(),
+    }));
+    publishActiveChat();
+    const heartbeat = window.setInterval(publishActiveChat, 3000);
+    return () => {
+      window.clearInterval(heartbeat);
+      try {
+        const active = JSON.parse(localStorage.getItem('vaf_active_dm_conversation') || 'null');
+        if (active?.id === conversationId) localStorage.removeItem('vaf_active_dm_conversation');
+      } catch { localStorage.removeItem('vaf_active_dm_conversation'); }
+    };
+  }, [conversationId]);
+
   // ── Mark messages as read when chat opens ──
   useEffect(() => {
     if (!user || !conversationId) return;
-    // Mark all unread messages from other user as read immediately
-    supabase.from('direct_messages')
-      .update({ is_read: true })
-      .eq('conversation_id', conversationId)
-      .neq('sender_id', user.id)
-      .eq('is_read', false);
+    void supabase.rpc('mark_conversation_read', { p_conversation_id: conversationId });
   }, [conversationId, user]);
 
   const fetchMessages = useCallback(async () => {
     const { data } = await supabase.from('direct_messages').select('*').eq('conversation_id', conversationId).eq('is_deleted', false).order('created_at', { ascending: true }).limit(300);
     if (data) setMessages(data as DirectMessage[]);
     if (user) {
-      await supabase.from('direct_messages').update({ is_read: true }).eq('conversation_id', conversationId).neq('sender_id', user.id).eq('is_read', false);
+      await supabase.rpc('mark_conversation_read', { p_conversation_id: conversationId });
     }
-    const { data: conv } = await supabase.from('conversations').select('participant_one, participant_two, participant_one_typing_at, participant_two_typing_at').eq('id', conversationId).single();
-    if (conv && user) {
-      const isP1 = conv.participant_one === user.id;
-      const otherTypingAt = isP1 ? conv.participant_two_typing_at : conv.participant_one_typing_at;
-      setIsOtherTyping(otherTypingAt ? Date.now() - new Date(otherTypingAt).getTime() < 4000 : false);
-    }
+
   }, [conversationId, user]);
 
   useEffect(() => {
-    fetchMessages();
-    pollRef.current = setInterval(fetchMessages, 2500);
-    return () => { if (pollRef.current) clearInterval(pollRef.current); if (typingTimerRef.current) clearTimeout(typingTimerRef.current); };
-  }, [fetchMessages]);
+    if (!user || !conversationId) return;
+    let alive = true;
+    const channel = supabase.channel('dm:' + conversationId, { config: { private: true } })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'direct_messages', filter: 'conversation_id=eq.' + conversationId }, () => {
+        if (alive) void fetchMessages();
+      })
+      .on('broadcast', { event: 'typing' }, ({ payload }) => {
+        if (!alive || payload?.user_id === user.id) return;
+        const typing = payload?.is_typing === true;
+        setIsOtherTyping(typing);
+        if (typingExpiryRef.current) clearTimeout(typingExpiryRef.current);
+        if (typing) typingExpiryRef.current = setTimeout(() => setIsOtherTyping(false), 4500);
+      })
+      .subscribe(status => {
+        if (status === 'SUBSCRIBED' && alive) {
+          dmChannelRef.current = channel;
+          void fetchMessages();
+        }
+      });
+    return () => {
+      alive = false;
+      if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+      if (typingExpiryRef.current) clearTimeout(typingExpiryRef.current);
+      dmChannelRef.current = null;
+      void supabase.removeChannel(channel);
+    };
+  }, [fetchMessages, user?.id, conversationId]);
 
   const prevCount = useRef(0);
   useEffect(() => {
@@ -318,22 +378,24 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
   }, [messages.length]);
 
   async function notifyTyping() {
-    if (!user) return;
+    if (!user || !dmChannelRef.current) return;
     const now = Date.now();
-    if (now - lastTypingSentRef.current < 1500) return;
+    if (now - lastTypingSentRef.current < 1200) return;
     lastTypingSentRef.current = now;
-    const { data: conv } = await supabase.from('conversations').select('participant_one, participant_two').eq('id', conversationId).single();
-    if (!conv) return;
-    const isP1 = conv.participant_one === user.id;
-    await supabase.from('conversations').update(isP1 ? { participant_one_typing_at: new Date().toISOString() } : { participant_two_typing_at: new Date().toISOString() }).eq('id', conversationId);
+    void dmChannelRef.current.send({
+      type: 'broadcast',
+      event: 'typing',
+      payload: { user_id: user.id, is_typing: true },
+    });
   }
 
   async function clearTyping() {
-    if (!user) return;
-    const { data: conv } = await supabase.from('conversations').select('participant_one, participant_two').eq('id', conversationId).single();
-    if (!conv) return;
-    const isP1 = conv.participant_one === user.id;
-    await supabase.from('conversations').update(isP1 ? { participant_one_typing_at: null } : { participant_two_typing_at: null }).eq('id', conversationId);
+    if (!user || !dmChannelRef.current) return;
+    void dmChannelRef.current.send({
+      type: 'broadcast',
+      event: 'typing',
+      payload: { user_id: user.id, is_typing: false },
+    });
   }
 
   function handleTextChange(val: string) {
@@ -356,59 +418,89 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
 
   async function sendVoiceDM(audioUrl: string, _dur: number) {
     if (!user) return;
-    await supabase.from('direct_messages').insert({
+    const { error } = await supabase.from('direct_messages').insert({
       conversation_id: conversationId,
       sender_id: user.id,
       media_url: audioUrl,
       media_type: 'audio',
       message: null,
       reply_to_id: replyTo?.id || null,
+      reply_preview: replyTo ? (replyTo.message || '🎤 Voice note') : null,
+      reply_sender: replyTo ? (replyTo.sender_id === user.id ? 'You' : otherUser.username || 'Member') : null,
     });
+    if (error) { toast.error('Voice message failed to send'); return; }
     await supabase.from('conversations').update({ last_message: '🎤 Voice note', last_message_at: new Date().toISOString() }).eq('id', conversationId);
     setReplyTo(null);
-    fetchMessages();
+    void fetchMessages();
   }
 
   async function sendMessage() {
-    if ((!text.trim() && selectedFiles.length === 0) || !user || sending) return;
+    const messageText = text.trim();
+    const filesToSend = [...selectedFiles];
+    if ((!messageText && filesToSend.length === 0) || !user || sending) return;
     setSending(true);
-    clearTyping();
+    void clearTyping();
     if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
 
-    if (selectedFiles.length > 0) {
-      setUploadTotal(selectedFiles.length);
-      setUploadProgress(0);
-      const uploadedMedia: { url: string; type: string }[] = [];
-      await Promise.all(selectedFiles.map(async (file, idx) => {
-        const mediaType = file.type.startsWith('video') ? 'video' : 'image';
-        const url = await uploadFile('media', `dm/${Date.now()}_${idx}_${file.name}`, file);
-        uploadedMedia.push({ url, type: mediaType });
-        setUploadProgress(p => p + 1);
-      }));
+    try {
+      let lastMessagePreview = messageText;
+      if (filesToSend.length > 0) {
+        setUploadTotal(filesToSend.length);
+        setUploadProgress(0);
+        const uploadedMedia = await Promise.all(filesToSend.map(async (file, idx) => {
+          const mediaType = file.type.startsWith('video') ? 'video' : 'image';
+          const url = await uploadFile('media', 'dm/' + Date.now() + '_' + idx + '_' + file.name, file);
+          if (!url) throw new Error('Media upload did not return a URL');
+          setUploadProgress(value => value + 1);
+          return { url, type: mediaType };
+        }));
 
-      const base = { conversation_id: conversationId, sender_id: user.id, message: text.trim() || null, reply_to_id: replyTo?.id || null, reply_preview: replyTo ? (replyTo.message || '📎 Media') : null, reply_sender: replyTo ? (otherUser.username || 'Member') : null };
-      if (uploadedMedia.length === 1) {
-        await supabase.from('direct_messages').insert({ ...base, media_url: uploadedMedia[0].url, media_type: uploadedMedia[0].type });
+        const base = {
+          conversation_id: conversationId,
+          sender_id: user.id,
+          message: messageText || null,
+          reply_to_id: replyTo?.id || null,
+          reply_preview: replyTo ? (replyTo.message || '📎 Media') : null,
+          reply_sender: replyTo ? (replyTo.sender_id === user.id ? 'You' : otherUser.username || 'Member') : null,
+        };
+        const insert = uploadedMedia.length === 1
+          ? { ...base, media_url: uploadedMedia[0].url, media_type: uploadedMedia[0].type }
+          : { ...base, media_url: JSON.stringify(uploadedMedia), media_type: 'multi' };
+        const { error } = await supabase.from('direct_messages').insert(insert);
+        if (error) throw error;
+        lastMessagePreview = messageText || (uploadedMedia.length === 1 ? (uploadedMedia[0].type === 'video' ? '🎥 Video' : '📷 Photo') : '📎 ' + uploadedMedia.length + ' attachments');
       } else {
-        await supabase.from('direct_messages').insert({ ...base, media_url: JSON.stringify(uploadedMedia), media_type: 'multi' });
+        const insertData: Record<string, unknown> = {
+          conversation_id: conversationId,
+          sender_id: user.id,
+          message: messageText,
+        };
+        if (replyTo) {
+          insertData.reply_to_id = replyTo.id;
+          insertData.reply_preview = replyTo.message || '📎 Media';
+          insertData.reply_sender = replyTo.sender_id === user.id ? 'You' : otherUser.username || 'Member';
+        }
+        const { error } = await supabase.from('direct_messages').insert(insertData);
+        if (error) throw error;
       }
-      await supabase.from('conversations').update({ last_message: text.trim() || `📷 ${uploadedMedia.length} Photo${uploadedMedia.length > 1 ? 's' : ''}`, last_message_at: new Date().toISOString() }).eq('id', conversationId);
+
+      const { error: conversationError } = await supabase.from('conversations')
+        .update({ last_message: lastMessagePreview, last_message_at: new Date().toISOString() })
+        .eq('id', conversationId);
+      if (conversationError) console.warn('Message sent but inbox preview did not update:', conversationError.message);
+
+      setText('');
+      setReplyTo(null);
+      setSelectedFiles([]);
+      void fetchMessages();
+    } catch (error) {
+      console.error('Messenger send failed:', error);
+      toast.error(error instanceof Error ? error.message : 'Message could not be sent. Please try again.');
+    } finally {
       setUploadProgress(0);
       setUploadTotal(0);
-      setSelectedFiles([]);
+      setSending(false);
     }
-
-    if (text.trim() && selectedFiles.length === 0) {
-      const insertData: Record<string, unknown> = { conversation_id: conversationId, sender_id: user.id, message: text.trim() };
-      if (replyTo) { insertData.reply_to_id = replyTo.id; insertData.reply_preview = replyTo.message || '📎 Media'; insertData.reply_sender = otherUser.username || 'Member'; }
-      await supabase.from('direct_messages').insert(insertData);
-      await supabase.from('conversations').update({ last_message: text.trim(), last_message_at: new Date().toISOString() }).eq('id', conversationId);
-    }
-
-    setText('');
-    setReplyTo(null);
-    setSending(false);
-    fetchMessages();
   }
 
   async function deleteMessage(id: string) {
@@ -419,14 +511,15 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
 
   async function forwardMessage(msg: DirectMessage, toUserId: string) {
     if (!user) return;
-    const p1 = user.id < toUserId ? user.id : toUserId;
-    const p2 = user.id < toUserId ? toUserId : user.id;
-    let { data: conv } = await supabase.from('conversations').select('*').eq('participant_one', p1).eq('participant_two', p2).single();
-    if (!conv) {
-      const { data: created } = await supabase.from('conversations').insert({ participant_one: p1, participant_two: p2 }).select().single();
-      conv = created;
+    let conv;
+    try {
+      conv = await getOrCreateDirectConversation(user.id, toUserId);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not open destination chat');
+      return;
     }
     if (conv) {
+      await supabase.rpc('set_conversation_hidden', { p_conversation_id: conv.id, p_hidden: false });
       const text = msg.message ? `↪️ Forwarded: ${msg.message}` : '↪️ Forwarded media';
       await supabase.from('direct_messages').insert({ conversation_id: conv.id, sender_id: user.id, message: text, media_url: msg.media_url, media_type: msg.media_type });
       await supabase.from('conversations').update({ last_message: text, last_message_at: new Date().toISOString() }).eq('id', conv.id);
@@ -442,9 +535,9 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
   }
 
   async function handleDeleteConversation() {
-    await supabase.from('direct_messages').delete().eq('conversation_id', conversationId);
-    await supabase.from('conversations').delete().eq('id', conversationId);
-    toast.success('Chat deleted');
+    const { error } = await supabase.rpc('set_conversation_hidden', { p_conversation_id: conversationId, p_hidden: true });
+    if (error) { toast.error('Could not hide this conversation'); return; }
+    toast.success('Chat removed from your inbox');
     onDelete();
   }
 
@@ -469,8 +562,8 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
     return [{ url: msg.media_url, type: msg.media_type || 'image' }];
   }
 
-  const otherIsOnline = otherUser.is_online;
-  const lastSeenText = otherUser.last_seen ? `${t(lang, 'last_seen')} ${new Date(otherUser.last_seen).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : t(lang, 'offline');
+  const otherIsOnline = onlineUserIds.includes(otherUser.id) || (!!otherUser.last_seen && Date.now() - new Date(otherUser.last_seen).getTime() < 90000);
+  const lastSeenText = otherIsOnline ? t(lang, 'online') : otherUser.last_seen ? t(lang, 'last_seen') + ' ' + new Date(otherUser.last_seen).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : t(lang, 'offline');
   const fontSize = chatTheme.fontSize === 'sm' ? '13px' : chatTheme.fontSize === 'lg' ? '16px' : chatTheme.fontSize === 'xl' ? '18px' : '14px';
 
   return (
@@ -801,7 +894,7 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
 
 // ── Main Messenger ──
 export default function Messenger() {
-  const { user, profile, isAdmin, lang } = useAuth();
+  const { user, profile, isAdmin, lang, onlineUserIds } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -861,23 +954,41 @@ export default function Messenger() {
     const { data } = await supabase.from('conversations').select('*').or(`participant_one.eq.${user.id},participant_two.eq.${user.id}`).order('last_message_at', { ascending: false });
     if (!data) { setLoading(false); return; }
     // Filter out locally deleted conversations
-    const filtered = data.filter(c => !deletedConvIds.current.has(c.id));
-    const enriched = await Promise.all(filtered.map(async (conv) => {
+    const filtered = data.filter(c => !deletedConvIds.current.has(c.id) && (c.participant_one === user.id ? !c.participant_one_hidden : !c.participant_two_hidden));
+    if (!filtered.length) { setConversations([]); setLoading(false); return; }
+
+    const otherIds = Array.from(new Set(filtered.map(conv => conv.participant_one === user.id ? conv.participant_two : conv.participant_one)));
+    const conversationIds = filtered.map(conv => conv.id);
+    const [{ data: profiles }, { data: unreadRows }] = await Promise.all([
+      supabase.from('user_profiles').select('*').in('id', otherIds),
+      supabase.from('direct_messages').select('conversation_id')
+        .in('conversation_id', conversationIds)
+        .neq('sender_id', user.id)
+        .eq('is_read', false)
+        .eq('is_deleted', false),
+    ]);
+    const profileMap = new Map((profiles || []).map(profile => [profile.id, profile]));
+    const unreadCounts = new Map<string, number>();
+    (unreadRows || []).forEach(row => unreadCounts.set(row.conversation_id, (unreadCounts.get(row.conversation_id) || 0) + 1));
+    const enriched = filtered.map(conv => {
       const otherId = conv.participant_one === user.id ? conv.participant_two : conv.participant_one;
-      const { data: otherProfile } = await supabase.from('user_profiles').select('*').eq('id', otherId).single();
-      const { count } = await supabase.from('direct_messages').select('id', { count: 'exact', head: true }).eq('conversation_id', conv.id).neq('sender_id', user.id).eq('is_read', false).eq('is_deleted', false);
-      return { ...conv, other_user: otherProfile, unread_count: count || 0 };
-    }));
+      return { ...conv, other_user: profileMap.get(otherId), unread_count: unreadCounts.get(conv.id) || 0 };
+    });
     setConversations(enriched as Conversation[]);
     setLoading(false);
   }
 
   useEffect(() => {
-    if (!hasAccess) { setLoading(false); return; }
-    fetchConversations();
-    const interval = setInterval(fetchConversations, 4000);
-    return () => clearInterval(interval);
-  }, [user, hasAccess]);
+    if (!hasAccess || !user) { setLoading(false); return; }
+    let alive = true;
+    const refresh = () => { if (alive) void fetchConversations(); };
+    void fetchConversations();
+    const channel = supabase.channel('messenger-inbox:' + user.id)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'direct_messages' }, refresh)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'conversations' }, refresh)
+      .subscribe(status => { if (status === 'SUBSCRIBED') refresh(); });
+    return () => { alive = false; void supabase.removeChannel(channel); };
+  }, [user?.id, hasAccess]);
 
   // Fetch call history
   useEffect(() => {
@@ -892,17 +1003,18 @@ export default function Messenger() {
 
   async function openOrCreateConversation(otherUserId: string) {
     if (!user) return;
-    const p1 = user.id < otherUserId ? user.id : otherUserId;
-    const p2 = user.id < otherUserId ? otherUserId : user.id;
-    let { data: existing } = await supabase.from('conversations').select('*').eq('participant_one', p1).eq('participant_two', p2).single();
-    if (!existing) {
-      const { data: created } = await supabase.from('conversations').insert({ participant_one: p1, participant_two: p2 }).select().single();
-      existing = created;
-    }
-    if (existing) {
-      const { data: otherProfile } = await supabase.from('user_profiles').select('*').eq('id', otherUserId).single();
+    try {
+      const existing = await getOrCreateDirectConversation(user.id, otherUserId);
+      deletedConvIds.current.delete(existing.id);
+      persistDeletedConvIds(deletedConvIds.current);
+      const { error: unhideError } = await supabase.rpc('set_conversation_hidden', { p_conversation_id: existing.id, p_hidden: false });
+      if (unhideError) throw unhideError;
+      const { data: otherProfile, error: profileError } = await supabase.from('user_profiles').select('*').eq('id', otherUserId).single();
+      if (profileError || !otherProfile) throw profileError || new Error('Member profile not found');
       setActiveConvId(existing.id);
       setActiveOtherUser(otherProfile);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not open this chat');
     }
   }
 
@@ -917,9 +1029,9 @@ export default function Messenger() {
         setActiveConvId(null);
         setActiveOtherUser(null);
       }
-      // Delete from DB
-      await supabase.from('direct_messages').delete().eq('conversation_id', conv.id);
-      await supabase.from('conversations').delete().eq('id', conv.id);
+      // Hide this conversation only for the current user; preserve the other person's history.
+      const { error } = await supabase.rpc('set_conversation_hidden', { p_conversation_id: conv.id, p_hidden: true });
+      if (error) throw error;
       toast.success('Chat deleted');
       setConfirmDeleteConv(null);
     } catch {
@@ -1081,7 +1193,7 @@ export default function Messenger() {
                         <div className="w-11 h-11 rounded-full overflow-hidden bg-muted flex items-center justify-center gradient-pink">
                           {other?.avatar_url ? <img src={other.avatar_url} alt="" className="w-full h-full object-cover" /> : <span className="text-sm font-black text-white">{(other?.username || '?')[0].toUpperCase()}</span>}
                         </div>
-                        <span className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-background transition-colors ${other?.is_online ? 'bg-green-400' : 'bg-muted-foreground/40'}`} />
+                        <span className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-background transition-colors ${other && (onlineUserIds.includes(other.id) || (!!other.last_seen && Date.now() - new Date(other.last_seen).getTime() < 90000)) ? 'bg-green-400' : 'bg-muted-foreground/40'}`} />
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between mb-0.5">
