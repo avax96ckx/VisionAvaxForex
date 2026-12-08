@@ -226,6 +226,8 @@ export interface Conversation {
   participant_two: string;
   last_message?: string;
   last_message_at: string;
+  participant_one_hidden?: boolean;
+  participant_two_hidden?: boolean;
   created_at: string;
   other_user?: UserProfile;
   unread_count?: number;
