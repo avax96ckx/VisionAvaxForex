@@ -331,3 +331,18 @@ table { max-width: 100%; }
     transition-duration: 0.01ms !important;
   }
 }
+
+
+/* Prevent intrinsic child widths from forcing horizontal scrolling in responsive layouts. */
+@layer base {
+  :where(.flex, .inline-flex, .grid, .inline-grid) > * { min-width: 0; }
+  :where(p, h1, h2, h3, h4, h5, h6, label, a, button) { overflow-wrap: anywhere; }
+  :where(input, textarea, select, button) { max-width: 100%; }
+  :where(iframe, video, canvas, svg) { max-width: 100%; }
+}
+
+@media (max-width: 640px) {
+  /* Keep touch controls usable and avoid narrow-screen text clipping. */
+  :where(button, [role="button"], a) { touch-action: manipulation; }
+  :where(pre, code) { white-space: pre-wrap; overflow-wrap: anywhere; }
+}
