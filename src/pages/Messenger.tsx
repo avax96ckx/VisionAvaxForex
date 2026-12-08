@@ -458,6 +458,7 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
       conv = created;
     }
     if (conv) {
+      await supabase.rpc('set_conversation_hidden', { p_conversation_id: conv.id, p_hidden: false });
       const text = msg.message ? `↪️ Forwarded: ${msg.message}` : '↪️ Forwarded media';
       await supabase.from('direct_messages').insert({ conversation_id: conv.id, sender_id: user.id, message: text, media_url: msg.media_url, media_type: msg.media_type });
       await supabase.from('conversations').update({ last_message: text, last_message_at: new Date().toISOString() }).eq('id', conv.id);
@@ -936,6 +937,8 @@ export default function Messenger() {
       existing = created;
     }
     if (existing) {
+      deletedConvIds.current.delete(existing.id);
+      persistDeletedConvIds(deletedConvIds.current);
       await supabase.rpc('set_conversation_hidden', { p_conversation_id: existing.id, p_hidden: false });
       const { data: otherProfile } = await supabase.from('user_profiles').select('*').eq('id', otherUserId).single();
       setActiveConvId(existing.id);
