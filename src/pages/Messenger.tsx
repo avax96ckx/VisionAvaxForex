@@ -273,6 +273,15 @@ function ChatView({ conversationId, otherUser, chatTheme, profileStyles, onBack,
   const { startCall, activeCall, setActiveCall, callBg } = useCall();
   const [showCallMenu, setShowCallMenu] = useState(false);
 
+  useEffect(() => {
+    localStorage.setItem('vaf_active_dm_conversation', conversationId);
+    return () => {
+      if (localStorage.getItem('vaf_active_dm_conversation') === conversationId) {
+        localStorage.removeItem('vaf_active_dm_conversation');
+      }
+    };
+  }, [conversationId]);
+
   // ── Mark messages as read when chat opens ──
   useEffect(() => {
     if (!user || !conversationId) return;
