@@ -164,7 +164,7 @@ function TaskCard({ task, challengeId, userId, existing, onSuccess }: {
 
       if (!aiError && aiData?.text) {
         try {
-          let txt = aiData.text.replace(/```json\\s*/gi, '').replace(/```\\s*/g, '').trim();
+          let txt = aiData.text.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
           const s = txt.indexOf('{'); const e = txt.lastIndexOf('}');
           if (s !== -1 && e !== -1) txt = txt.slice(s, e + 1);
           const parsed = JSON.parse(txt);
