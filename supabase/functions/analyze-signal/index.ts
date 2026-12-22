@@ -103,7 +103,7 @@ RULES:
     if (keyChain.length === 0) {
       return new Response(
         JSON.stringify({
-          error: 'No configured vision provider key found. Add a Gemini or OpenRouter key in Admin → API Keys.',
+          error: 'No configured vision provider key found. Add the single Google Gemini API key in Admin → API Keys.',
         }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
