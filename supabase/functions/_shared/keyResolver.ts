@@ -1,3 +1,4 @@
+// Deployment trigger: Gemini-only Edge Function bundle is ready for remote deployment.
 // Single-provider AI gateway for VISION AVAX FOREX.
 // All AI features use one administrator-managed Google Gemini API key.
 // The key is read only by Supabase Edge Functions and never sent to browsers.
