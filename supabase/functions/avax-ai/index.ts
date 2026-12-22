@@ -333,9 +333,9 @@ Deno.serve(async (req) => {
       }
     }
 
-    // ── Test Mode: verify any supported provider with a real request ──────
+    // ── Test Mode: verify the configured Gemini key with a real request ──────
     if (_testMode) {
-      const provider = String(_testProvider || 'gemini').toLowerCase();
+      const provider = 'gemini';
       const testKey = String(_testKey || apiKeys.gemini || '').trim();
 
       if (!testKey || testKey.length < 10) {
@@ -561,7 +561,7 @@ Deno.serve(async (req) => {
     if (!text) {
       return new Response(
         JSON.stringify({
-          error: 'AI providers could not generate a response. Check the configured API key, provider quota, and model access.',
+          error: 'Gemini could not generate a response. Check the single Gemini API key, quota, and model access.',
           details: lastAiError || 'No provider returned usable text.',
         }),
         { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
