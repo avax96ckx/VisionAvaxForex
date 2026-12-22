@@ -51,26 +51,37 @@ export default function AdminAPIKeys() {
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 15000);
     try {
-      const response = await fetch(
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
-        {
-          method: 'POST',
-          signal: controller.signal,
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': key,
+      const models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+      let response: Response | null = null;
+      let payload: any = {};
+      let selectedModel = models[0];
+
+      for (const model of models) {
+        selectedModel = model;
+        response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': key,
+            },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: [{ text: 'Reply with exactly: VISION AVAX AI OK' }] }],
+              generationConfig: { maxOutputTokens: 24, temperature: 0 },
+            }),
           },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: 'Reply with exactly: VISION AVAX AI OK' }] }],
-            generationConfig: { maxOutputTokens: 24, temperature: 0 },
-          }),
-        },
-      );
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        const apiMessage = payload?.error?.message || JSON.stringify(payload).slice(0, 240);
-        throw new Error(`Google Gemini ${response.status}: ${apiMessage}`);
+        );
+        payload = await response.json().catch(() => ({}));
+        if (response.ok) break;
+
+        if (response.status !== 503 || model === models[models.length - 1]) {
+          const apiMessage = payload?.error?.message || JSON.stringify(payload).slice(0, 240);
+          throw new Error(`Google Gemini ${response.status} (${model}): ${apiMessage}`);
+        }
       }
+      if (!response?.ok) throw new Error('Google Gemini haipatikani kwa sasa. Jaribu tena baada ya muda mfupi.');
       const text = payload?.candidates?.[0]?.content?.parts
         ?.map((part: { text?: string }) => part.text || '')
         .join('')
@@ -78,8 +89,8 @@ export default function AdminAPIKeys() {
       if (!text) throw new Error('Google Gemini imepokea key lakini haijarudisha jibu la maandishi.');
 
       const latency = Date.now() - started;
-      setTest({ status: 'success', message: 'Gemini API key ni sahihi. Google Gemini imejibu moja kwa moja.', latency });
-      toast.success(`Gemini API imefanikiwa (${latency}ms).`);
+      setTest({ status: 'success', message: `Gemini API key ni sahihi. Google ${selectedModel} imejibu moja kwa moja.`, latency });
+      toast.success(`Gemini API imefanikiwa kupitia ${selectedModel} (${latency}ms).`);
       return true;
     } catch (error: any) {
       const message = error?.name === 'AbortError'
