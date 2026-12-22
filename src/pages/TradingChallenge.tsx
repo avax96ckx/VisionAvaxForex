@@ -159,28 +159,35 @@ function TaskCard({ task, challengeId, userId, existing, onSuccess }: {
         },
       });
 
-      let aiScore = Math.floor(Math.random() * 30) + 55; // fallback 55-85
-      let aiFeedback = 'Submission received and reviewed.';
+      let aiScore: number | null = null;
+      let aiFeedback = 'Your submission is saved and awaiting a valid score.';
 
       if (!aiError && aiData?.text) {
         try {
-          let txt = aiData.text.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
+          let txt = aiData.text.replace(/```json\\s*/gi, '').replace(/```\\s*/g, '').trim();
           const s = txt.indexOf('{'); const e = txt.lastIndexOf('}');
           if (s !== -1 && e !== -1) txt = txt.slice(s, e + 1);
           const parsed = JSON.parse(txt);
-          if (typeof parsed.score === 'number') aiScore = Math.min(task.max_score, Math.max(0, parsed.score));
-          if (parsed.feedback) aiFeedback = parsed.feedback;
+          if (typeof parsed.score === 'number' && Number.isFinite(parsed.score)) {
+            aiScore = Math.min(task.max_score, Math.max(0, parsed.score));
+            if (parsed.feedback) aiFeedback = parsed.feedback;
+          }
         } catch {}
       }
 
-      // Update with AI score
+      // Never invent a score when AI is unavailable or returns invalid data.
+      if (aiScore === null) {
+        toast.info('Answer saved. Scoring is pending because the AI judge did not return a valid result.');
+        onSuccess();
+        return;
+      }
+
       await supabase.from('ai_challenge_responses').update({
         ai_score: aiScore,
         ai_feedback: aiFeedback,
         is_reviewed: true,
       }).eq('id', resp!.id);
 
-      // Update participant total score
       const { data: allResps } = await supabase.from('ai_challenge_responses')
         .select('ai_score').eq('challenge_id', challengeId).eq('user_id', userId).eq('is_reviewed', true);
       const totalScore = (allResps || []).reduce((s, r) => s + (r.ai_score || 0), 0);
@@ -224,7 +231,7 @@ function TaskCard({ task, challengeId, userId, existing, onSuccess }: {
           <div className="rounded-xl p-3" style={{ background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.2)' }}>
             <div className="flex items-center gap-2 mb-1">
               <Check className="w-4 h-4 text-green-400" />
-              <span className="text-green-400 text-xs font-black">Submitted</span>
+              <span className="text-green-400 text-xs font-black">{existing.is_reviewed ? 'Scored' : 'Submitted • Awaiting score'}</span>
               {existing.ai_score != null && (
                 <span className="ml-auto text-green-400 font-black text-sm">{existing.ai_score}/{task.max_score} pts</span>
               )}
