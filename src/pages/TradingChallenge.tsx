@@ -197,7 +197,7 @@ function TaskCard({ task, challengeId, userId, existing, onSuccess }: {
     setAiScoring(false);
   }
 
-  const typeIcon = task.task_type === 'image_upload' ? '📸' : task.task_type === 'analysis' ? '📊' : task.task_type === 'invite' ? '👥' : task.task_type === 'screenshot' ? '📱' : '❓';
+  const typeIcon = task.task_type === 'image_upload' ? '📸' : task.task_type === 'analysis' ? '📊' : task.task_type === 'invite' ? '👥' : task.task_type === 'screenshot' ? '📱' : task.task_type === 'risk_calculation' ? '🛡️' : task.task_type === 'trade_plan' ? '🎯' : task.task_type === 'journal' ? '📓' : task.task_type === 'market_prediction' ? '🌍' : task.task_type === 'backtest' ? '🧪' : task.task_type === 'psychology' ? '🧘' : '❓';
 
   return (
     <div className="rounded-2xl overflow-hidden"
@@ -235,7 +235,7 @@ function TaskCard({ task, challengeId, userId, existing, onSuccess }: {
           </div>
         ) : (
           <div className="space-y-2">
-            {(task.task_type === 'quiz' || task.task_type === 'analysis') && (
+            {(!['image_upload', 'screenshot'].includes(task.task_type)) && (
               <textarea
                 value={text}
                 onChange={e => setText(e.target.value)}
@@ -245,7 +245,7 @@ function TaskCard({ task, challengeId, userId, existing, onSuccess }: {
                 style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.12)' }}
               />
             )}
-            {(task.task_type === 'image_upload' || task.task_type === 'screenshot' || task.task_type === 'analysis') && (
+            {(['image_upload', 'screenshot', 'analysis', 'backtest'].includes(task.task_type)) && (
               <div>
                 {imagePreview
                   ? <div className="relative">
@@ -469,7 +469,7 @@ export default function TradingChallenge() {
               <div className="absolute inset-0 pointer-events-none"
                 style={{ backgroundImage: 'radial-gradient(circle at 15% 50%,rgba(255,215,0,0.25) 0%,transparent 55%)' }} />
               <div className="relative p-4 text-center">
-                <p className="text-yellow-400/70 text-[10px] font-black uppercase tracking-widest mb-1">🎁 Weekly Prize</p>
+                <p className="text-yellow-400/70 text-[10px] font-black uppercase tracking-widest mb-1">🏆 {String(challenge.challenge_type || 'Forex').replace(/_/g, ' ')} REWARD</p>
                 <p className="text-white font-black text-xl mb-2">{challenge.prize_value || '1 Month VIP'}</p>
 
                 {challenge.week_end && (
@@ -509,7 +509,7 @@ export default function TradingChallenge() {
                   <Star className="w-7 h-7 text-white" />
                 </div>
                 <h3 className="text-white font-black text-lg mb-1">Ready to Compete?</h3>
-                <p className="text-white/40 text-sm mb-4">Join this week's challenge and answer {tasks.length} question{tasks.length !== 1 ? 's' : ''}. AI scores your answers!</p>
+                <p className="text-white/40 text-sm mb-4">Join the competition, complete {tasks.length} round{tasks.length !== 1 ? 's' : ''}, earn points and climb the leaderboard. Your submissions are scored against the task criteria.</p>
                 <button onClick={joinChallenge} disabled={joining}
                   className="w-full py-4 rounded-2xl text-white font-black text-base press shadow-2xl disabled:opacity-50"
                   style={{ background: 'linear-gradient(135deg,#FF1493,#FF69B4)', boxShadow: '0 8px 32px rgba(255,20,147,0.45)' }}>
