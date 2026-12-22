@@ -463,6 +463,50 @@ export default function TradingChallenge() {
         {/* ── TASKS TAB ── */}
         {activeTab === 'tasks' && (
           <div className="px-4 pt-4">
+            {/* Challenge Arena overview */}
+            <div className="relative overflow-hidden rounded-3xl p-5 mb-4"
+              style={{ background: 'linear-gradient(135deg,rgba(255,20,147,0.20),rgba(80,35,180,0.22) 55%,rgba(255,215,0,0.10))', border: '1px solid rgba(255,255,255,0.12)' }}>
+              <div className="absolute -right-10 -top-12 w-40 h-40 rounded-full pointer-events-none"
+                style={{ background: 'radial-gradient(circle,rgba(255,20,147,0.28),transparent 70%)' }} />
+              <div className="relative">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <span className="text-[10px] font-black uppercase tracking-[0.18em] text-pink-300">VISION AVAX • CHALLENGE ARENA</span>
+                  <span className="px-2.5 py-1 rounded-full text-[9px] font-black uppercase"
+                    style={{ background: challenge.status === 'active' ? 'rgba(34,197,94,0.16)' : 'rgba(248,113,113,0.16)', color: challenge.status === 'active' ? '#4ade80' : '#fca5a5' }}>
+                    {challenge.status === 'active' ? '● Live competition' : 'Results mode'}
+                  </span>
+                </div>
+                <h2 className="text-white text-2xl sm:text-3xl font-black leading-tight mb-2">{challenge.title}</h2>
+                <p className="text-white/55 text-xs leading-relaxed max-w-xl">
+                  Sharpen your trading skills, prove your process and compete fairly with the VISION AVAX community.
+                </p>
+                <div className="grid grid-cols-3 gap-2 mt-5">
+                  <div className="rounded-2xl p-3" style={{ background: 'rgba(0,0,0,0.22)', border: '1px solid rgba(255,255,255,0.07)' }}>
+                    <Users className="w-4 h-4 text-pink-300 mb-2" />
+                    <p className="text-white text-lg font-black tabular-nums">{participants.length}</p>
+                    <p className="text-white/40 text-[9px] font-bold uppercase">Traders</p>
+                  </div>
+                  <div className="rounded-2xl p-3" style={{ background: 'rgba(0,0,0,0.22)', border: '1px solid rgba(255,255,255,0.07)' }}>
+                    <Target className="w-4 h-4 text-yellow-300 mb-2" />
+                    <p className="text-white text-lg font-black tabular-nums">{tasks.length}</p>
+                    <p className="text-white/40 text-[9px] font-bold uppercase">Rounds</p>
+                  </div>
+                  <div className="rounded-2xl p-3" style={{ background: 'rgba(0,0,0,0.22)', border: '1px solid rgba(255,255,255,0.07)' }}>
+                    <Sparkles className="w-4 h-4 text-cyan-300 mb-2" />
+                    <p className="text-white text-lg font-black tabular-nums">{challenge.xp_reward || 100}</p>
+                    <p className="text-white/40 text-[9px] font-bold uppercase">Base XP</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2 mt-3">
+                  <span className="px-2.5 py-1 rounded-full text-[10px] font-bold text-white/75"
+                    style={{ background: 'rgba(255,255,255,0.08)' }}>⚡ {String(challenge.challenge_type || 'forex').replace(/_/g, ' ')}</span>
+                  <span className="px-2.5 py-1 rounded-full text-[10px] font-bold text-white/75"
+                    style={{ background: 'rgba(255,255,255,0.08)' }}>🎁 {challenge.prize_value || 'Community rewards'}</span>
+                  {challenge.week_end && <span className="px-2.5 py-1 rounded-full text-[10px] font-bold text-white/75"
+                    style={{ background: 'rgba(255,255,255,0.08)' }}>⏳ Ends {new Date(challenge.week_end).toLocaleDateString()}</span>}
+                </div>
+              </div>
+            </div>
             {/* Prize + countdown */}
             <div className="rounded-3xl overflow-hidden relative mb-4"
               style={{ background: 'linear-gradient(135deg,rgba(255,215,0,0.10) 0%,rgba(255,20,147,0.10) 100%)', border: '1px solid rgba(255,215,0,0.22)' }}>
