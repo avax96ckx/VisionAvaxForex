@@ -35,6 +35,35 @@ export default function AdminAPIKeys() {
     // This intentionally bypasses the old hosted avax-ai Edge Function so a
     // stale Groq deployment cannot intercept or mislabel the Gemini test.
     const key = value.trim();
+    // If a key is already saved, test the real deployed Edge Function instead
+    // of forcing the administrator to paste the secret into the browser again.
+    if (!key && configured) {
+      setTest({ status: 'testing', message: 'Tunajaribu AI kupitia backend ya tovuti…' });
+      const started = Date.now();
+      try {
+        const { data, error } = await supabase.functions.invoke('avax-ai', {
+          body: { _testMode: true },
+        });
+        if (error) {
+          let detail = error.message || 'Backend AI test failed.';
+          try {
+            const response = await (error as any).context?.json?.();
+            if (response?.error) detail = response.error;
+          } catch { /* retain the original function error */ }
+          throw new Error(detail);
+        }
+        if (!data?.tested) throw new Error(data?.error || 'Backend haikuthibitisha Gemini API.');
+        const latency = Date.now() - started;
+        setTest({ status: 'success', message: 'Backend ya tovuti imewasiliana na Gemini na kupokea jibu.', latency });
+        toast.success(`Gemini backend imejibu (${latency}ms).`);
+        return true;
+      } catch (error: any) {
+        const message = error?.message || 'Backend AI test imeshindikana.';
+        setTest({ status: 'error', message });
+        toast.error('Gemini backend test imeshindikana: ' + message);
+        return false;
+      }
+    }
     if (!key) {
       const message = 'Weka tena Gemini API key ili tuijaribu moja kwa moja. Kwa usalama, key iliyohifadhiwa haisomwi kutoka database kwenda browser.';
       setTest({ status: 'error', message });
@@ -151,7 +180,7 @@ export default function AdminAPIKeys() {
       </div>
 
       <section className="rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-6">
-        <div className="mb-5 flex items-center gap-3"><div className="rounded-xl bg-emerald-500/10 p-2.5 text-emerald-500"><KeyRound className="h-5 w-5" /></div><div><h3 className="font-black text-foreground">Google Gemini API — key moja tu</h3><p className="text-xs text-muted-foreground">Model: gemini-3.8-flash · Text + image understanding</p></div></div>
+        <div className="mb-5 flex items-center gap-3"><div className="rounded-xl bg-emerald-500/10 p-2.5 text-emerald-500"><KeyRound className="h-5 w-5" /></div><div><h3 className="font-black text-foreground">Google Gemini API — key moja tu</h3><p className="text-xs text-muted-foreground">Model: gemini-3.5-flash-lite · Text + image understanding</p></div></div>
         <label className="mb-2 block text-sm font-semibold text-foreground" htmlFor="gemini-api-key">Gemini API Key</label>
         <div className="flex flex-col gap-2 sm:flex-row">
           <div className="relative min-w-0 flex-1">
