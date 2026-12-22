@@ -69,11 +69,11 @@ export function getApiBaseUrl(_provider: string): string {
 }
 
 export function getTextModel(_provider: string): string {
-  return 'gemini-3.8-flash';
+  return 'gemini-3.5-flash-lite';
 }
 
 export function getVisionModel(_provider: string): string {
-  return 'gemini-3.8-flash';
+  return 'gemini-3.5-flash-lite';
 }
 
 export function buildHeaders(_provider: string, key: string): Record<string, string> {
