@@ -335,12 +335,12 @@ Deno.serve(async (req) => {
 
     // ── Test Mode: verify any supported provider with a real request ──────
     if (_testMode) {
-      const provider = String(_testProvider || 'groq').toLowerCase();
-      const testKey = String(_testKey || '').trim();
+      const provider = String(_testProvider || 'gemini').toLowerCase();
+      const testKey = String(_testKey || apiKeys.gemini || '').trim();
 
       if (!testKey || testKey.length < 10) {
         return new Response(
-          JSON.stringify({ error: `Enter a valid ${provider} API key first.` }),
+          JSON.stringify({ error: `Enter or save the single Google Gemini API key first.` }),
           { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
