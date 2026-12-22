@@ -31,7 +31,11 @@ export default function AdminAPIKeys() {
   }, []);
 
   async function testKey(value = apiKey.trim()) {
-    if (!value || value.length < 20 || (!value.startsWith('AIza') && !value.startsWith('AQ.'))) {
+    if (!value && !configured) {
+      toast.error('Weka Gemini API key kwanza.');
+      return false;
+    }
+    if (value && (value.length < 20 || (!value.startsWith('AIza') && !value.startsWith('AQ.')))) {
       toast.error('Weka Gemini API key sahihi kwanza.');
       return false;
     }
@@ -44,7 +48,7 @@ export default function AdminAPIKeys() {
           messages: [{ role: 'user', content: 'Reply with exactly: VISION AVAX AI OK' }],
           _testMode: true,
           _testProvider: 'gemini',
-          _testKey: value,
+          _testKey: value || undefined,
         },
       });
       if (error) {
@@ -120,7 +124,7 @@ export default function AdminAPIKeys() {
             <input id="gemini-api-key" type={showKey ? 'text' : 'password'} autoComplete="off" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={configured ? 'Key ipo tayari — weka mpya kubadilisha' : 'Bandika Gemini API key hapa…'} className="h-12 w-full rounded-xl border border-border bg-background px-4 pr-12 text-sm text-foreground outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20" />
             <button type="button" onClick={() => setShowKey(v => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" aria-label={showKey ? 'Ficha key' : 'Onyesha key'}>{showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
           </div>
-          <button type="button" disabled={saving || test.status === 'testing' || !apiKey.trim()} onClick={() => testKey()} className="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-emerald-500/30 px-5 text-sm font-bold text-emerald-600 transition hover:bg-emerald-500/10 disabled:cursor-not-allowed disabled:opacity-50">
+          <button type="button" disabled={saving || test.status === 'testing' || (!apiKey.trim() && !configured)} onClick={() => testKey()} className="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-emerald-500/30 px-5 text-sm font-bold text-emerald-600 transition hover:bg-emerald-500/10 disabled:cursor-not-allowed disabled:opacity-50">
             {test.status === 'testing' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Activity className="h-4 w-4" />} Test API
           </button>
           <button type="button" disabled={saving || test.status === 'testing' || !apiKey.trim()} onClick={saveKey} className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50">
