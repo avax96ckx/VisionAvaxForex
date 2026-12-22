@@ -6,7 +6,6 @@ import {
   buildHeaders,
   logUsage,
   validateKeyForProvider,
-  detectKeyProvider,
 } from '../_shared/keyResolver.ts';
 
 const corsHeaders = {
