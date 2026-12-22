@@ -120,7 +120,7 @@ export default function AdminAPIKeys() {
         assignments: _oldAssignments, ai_routing: _oldRouting, ...otherSettings
       } = existing;
       const { error } = await supabase.from('site_settings').update({
-        api_keys: { ...otherSettings, provider: 'gemini', gemini: value, model: 'gemini-3.8-flash' },
+        api_keys: { ...otherSettings, provider: 'gemini', gemini: value, model: 'gemini-3.5-flash-lite' },
       } as any).eq('id', 'main');
       if (error) throw error;
       setConfigured(true);
