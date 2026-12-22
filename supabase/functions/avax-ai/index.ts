@@ -257,7 +257,7 @@ Deno.serve(async (req) => {
 
     // ── Provider health / quota check ─────────────────────────────────
     if (_checkBalance) {
-      const provider = String(_testProvider || 'groq').toLowerCase();
+      const provider = String(_testProvider || 'gemini').toLowerCase();
       const keyToUse = String(_testKey || apiKeys[provider] || '').trim();
 
       if (!keyToUse || keyToUse.length < 10) {
