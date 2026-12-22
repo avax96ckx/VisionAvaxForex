@@ -9,14 +9,6 @@ export interface KeyEntry {
   label: string;
 }
 
-export function detectKeyProvider(key: string): string {
-  const value = (key || '').trim();
-  if (value.startsWith('AIza') || value.startsWith('AQ.')) return 'Google AI Studio';
-  if (value.startsWith('sk-or-v1-')) return 'OpenRouter (legacy)';
-  if (value.startsWith('gsk_')) return 'Groq (legacy)';
-  return 'unknown provider';
-}
-
 export function validateKeyForProvider(key: string, provider: string): string | null {
   const value = (key || '').trim();
   if (provider.toLowerCase() !== 'gemini') {
