@@ -80,7 +80,7 @@ export default function AdminAPIKeys() {
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 15000);
     try {
-      const models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+      const models = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
       let response: Response | null = null;
       let payload: any = {};
       let selectedModel = models[0];
@@ -149,7 +149,7 @@ export default function AdminAPIKeys() {
         assignments: _oldAssignments, ai_routing: _oldRouting, ...otherSettings
       } = existing;
       const { error } = await supabase.from('site_settings').update({
-        api_keys: { ...otherSettings, provider: 'gemini', gemini: value, model: 'gemini-3.5-flash-lite' },
+        api_keys: { ...otherSettings, provider: 'gemini', gemini: value, model: 'gemini-3.8-flash' },
       } as any).eq('id', 'main');
       if (error) throw error;
       setConfigured(true);
@@ -180,7 +180,7 @@ export default function AdminAPIKeys() {
       </div>
 
       <section className="rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-6">
-        <div className="mb-5 flex items-center gap-3"><div className="rounded-xl bg-emerald-500/10 p-2.5 text-emerald-500"><KeyRound className="h-5 w-5" /></div><div><h3 className="font-black text-foreground">Google Gemini API — key moja tu</h3><p className="text-xs text-muted-foreground">Model: gemini-3.5-flash-lite · Text + image understanding</p></div></div>
+        <div className="mb-5 flex items-center gap-3"><div className="rounded-xl bg-emerald-500/10 p-2.5 text-emerald-500"><KeyRound className="h-5 w-5" /></div><div><h3 className="font-black text-foreground">Google Gemini API — key moja tu</h3><p className="text-xs text-muted-foreground">Model: gemini-3.8-flash · Text + image understanding</p></div></div>
         <label className="mb-2 block text-sm font-semibold text-foreground" htmlFor="gemini-api-key">Gemini API Key</label>
         <div className="flex flex-col gap-2 sm:flex-row">
           <div className="relative min-w-0 flex-1">
