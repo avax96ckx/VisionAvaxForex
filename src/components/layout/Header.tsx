@@ -258,13 +258,6 @@ export default function Header() {
               {siteName}
             </span>
 
-            {/* Online count indicator */}
-            {onlineCount > 0 && (
-              <span className="flex items-center gap-0.5 px-1.5 py-0.5 bg-green-500/15 border border-green-500/25 rounded-full flex-shrink-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
-                <span className="text-[9px] text-green-400 font-bold">{onlineCount}</span>
-              </span>
-            )}
           </Link>
 
           {/* RIGHT: Messenger icon + Admin + Profile avatar */}
