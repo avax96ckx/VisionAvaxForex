@@ -102,7 +102,7 @@ For pips calculation:
       let submissionProcessed = false;
 
       for (const keyEntry of keyChain) {
-        // getVisionModel returns correct model per provider (updated - no deprecated models)
+        // getVisionModel returns the configured Gemini vision model
         const model = getVisionModel(keyEntry.provider);
         const apiUrl = `${getApiBaseUrl(keyEntry.provider)}/chat/completions`;
         const keyStart = Date.now();
@@ -190,7 +190,7 @@ For pips calculation:
       }
 
       if (!submissionProcessed) {
-        console.error(`analyze-challenge: all configured vision providers failed for sub ${sub.id}`);
+        console.error(`analyze-challenge: the configured Gemini API request failed for sub ${sub.id}`);
         continue;
       }
 
