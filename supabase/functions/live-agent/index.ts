@@ -145,7 +145,7 @@ ${customInstructions ? `\n## CUSTOM INSTRUCTIONS:\n${customInstructions}\n` : ''
 
   if (keyChain.length === 0) {
     return new Response(
-      JSON.stringify({ error: 'No working AI provider key configured. Add a Gemini, Groq, or OpenRouter key in Admin → API Keys.' }),
+      JSON.stringify({ error: 'No Gemini API key configured. Add the single Google Gemini API key in Admin → API Keys.' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }
@@ -234,7 +234,7 @@ ${customInstructions ? `\n## CUSTOM INSTRUCTIONS:\n${customInstructions}\n` : ''
 
   if (!rawText) {
     return new Response(
-      JSON.stringify({ error: 'All configured AI providers failed or reached their limits. Please check the provider keys and quotas in Admin → API Keys.' }),
+      JSON.stringify({ error: 'The configured Gemini API key failed or reached its quota. Check the Gemini key and quota in Admin → API Keys.' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }
