@@ -97,14 +97,18 @@ export default function AdminTradingChallenge() {
   const [autoCheckMsg, setAutoCheckMsg] = useState('');
 
   const CHALLENGE_TYPES = [
-    { key: 'weekly', label: '📅 Weekly Challenge' },
-    { key: 'quiz', label: '❓ Quiz Challenge' },
-    { key: 'analysis', label: '📊 Chart Analysis' },
-    { key: 'invite', label: '👥 Invite Challenge' },
-    { key: 'feature', label: '📱 Feature Challenge' },
-    { key: 'knowledge', label: '🧠 Knowledge Test' },
-    { key: 'psychology', label: '🧘 Psychology Challenge' },
-    { key: 'risk', label: '⚖️ Risk Management' },
+    { key: 'weekly', label: '🏆 Weekly Championship', detail: 'Multi-task weekly competition' },
+    { key: 'pips', label: '📈 Pips Competition', detail: 'Compete on verified pip performance' },
+    { key: 'demo', label: '🎮 Demo Trading', detail: 'Practice without risking real money' },
+    { key: 'consistency', label: '🔥 Consistency Streak', detail: 'Reward discipline over time' },
+    { key: 'analysis', label: '📊 Chart Analysis', detail: 'Markups, entries and market structure' },
+    { key: 'quiz', label: '🧠 Forex Quiz', detail: 'Knowledge and speed rounds' },
+    { key: 'risk', label: '🛡️ Risk Management', detail: 'Position sizing and risk/reward' },
+    { key: 'psychology', label: '🧘 Trading Psychology', detail: 'Discipline and emotional control' },
+    { key: 'journal', label: '📓 Trading Journal', detail: 'Journal and review your trades' },
+    { key: 'strategy', label: '🎯 Strategy Challenge', detail: 'Build and explain a trading setup' },
+    { key: 'invite', label: '👥 Community Growth', detail: 'Invite and help new traders' },
+    { key: 'knowledge', label: '🎓 Knowledge Test', detail: 'Learn, practise and prove it' },
   ];
 
   const [chForm, setChForm] = useState({
@@ -486,8 +490,8 @@ export default function AdminTradingChallenge() {
             <Trophy className="w-5 h-5 text-yellow-400" />
           </div>
           <div className="flex-1">
-            <p className="font-black text-foreground text-sm">Challenge Manager</p>
-            <p className="text-xs text-muted-foreground">AI-powered quiz & knowledge challenges</p>
+            <p className="font-black text-foreground text-sm">VISION Challenge Arena</p>
+            <p className="text-xs text-muted-foreground">Create, manage and launch professional forex competitions</p>
           </div>
         </div>
         <div className="grid grid-cols-3 gap-2">
@@ -560,23 +564,55 @@ export default function AdminTradingChallenge() {
 
       {showNewChallenge && (
         <div className="bg-card border border-border rounded-2xl p-4 space-y-3 animate-slide-up">
-          <div className="grid grid-cols-2 gap-1.5">
-            {CHALLENGE_TYPES.map(ct => (
-              <button key={ct.key} onClick={() => setChForm(p => ({ ...p, challenge_type: ct.key }))}
-                className={`p-2.5 rounded-xl border text-left transition-all press ${chForm.challenge_type === ct.key ? 'border-primary bg-primary/10' : 'border-border bg-muted/20'}`}>
-                <p className="text-xs font-bold text-foreground">{ct.label}</p>
-              </button>
-            ))}
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <p className="text-xs font-black uppercase tracking-wider text-muted-foreground">Choose competition format</p>
+              <span className="text-[10px] text-primary font-bold">12 challenge formats</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
+              {CHALLENGE_TYPES.map(ct => (
+                <button key={ct.key} onClick={() => setChForm(p => ({ ...p, challenge_type: ct.key }))}
+                  className={`p-3 rounded-xl border text-left transition-all press ${chForm.challenge_type === ct.key ? 'border-primary bg-primary/10 ring-1 ring-primary/30' : 'border-border bg-muted/20 hover:border-primary/40'}`}>
+                  <p className="text-sm font-black text-foreground">{ct.label}</p>
+                  <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">{ct.detail}</p>
+                </button>
+              ))}
+            </div>
           </div>
           <input className="w-full bg-muted border border-border rounded-xl px-3 py-2.5 text-foreground text-sm outline-none focus:border-primary"
             placeholder="Challenge title" value={chForm.title} onChange={e => setChForm(p => ({ ...p, title: e.target.value }))} />
           <textarea className="w-full bg-muted border border-border rounded-xl px-3 py-2.5 text-foreground text-sm outline-none focus:border-primary resize-none"
             rows={2} placeholder="Challenge description" value={chForm.description} onChange={e => setChForm(p => ({ ...p, description: e.target.value }))} />
-          <div className="grid grid-cols-2 gap-2">
-            <input className="bg-muted border border-border rounded-xl px-3 py-2.5 text-foreground text-sm outline-none"
-              placeholder="Prize (e.g. 1 Month VIP)" value={chForm.prize_value} onChange={e => setChForm(p => ({ ...p, prize_value: e.target.value }))} />
-            <input type="number" className="bg-muted border border-border rounded-xl px-3 py-2.5 text-foreground text-sm outline-none"
-              placeholder="XP Reward" value={chForm.xp_reward} onChange={e => setChForm(p => ({ ...p, xp_reward: parseInt(e.target.value) || 100 }))} />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label className="text-[11px] font-bold text-muted-foreground mb-1 block">Reward category</label>
+              <select className="w-full bg-muted border border-border rounded-xl px-3 py-2.5 text-foreground text-sm outline-none"
+                value={chForm.prize_type} onChange={e => setChForm(p => ({ ...p, prize_type: e.target.value }))}>
+                <option value="vip">👑 VIP Access</option>
+                <option value="cash">💰 Cash Prize</option>
+                <option value="xp">⭐ XP / Points</option>
+                <option value="badge">🏅 Winner Badge</option>
+                <option value="gift">🎁 Custom Gift</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[11px] font-bold text-muted-foreground mb-1 block">Prize / reward title</label>
+              <input className="w-full bg-muted border border-border rounded-xl px-3 py-2.5 text-foreground text-sm outline-none"
+                placeholder="e.g. 1 Month VIP" value={chForm.prize_value} onChange={e => setChForm(p => ({ ...p, prize_value: e.target.value }))} />
+            </div>
+            <div>
+              <label className="text-[11px] font-bold text-muted-foreground mb-1 block">XP reward</label>
+              <input type="number" min="0" className="w-full bg-muted border border-border rounded-xl px-3 py-2.5 text-foreground text-sm outline-none"
+                value={chForm.xp_reward} onChange={e => setChForm(p => ({ ...p, xp_reward: Math.max(0, parseInt(e.target.value) || 0) }))} />
+            </div>
+            <div>
+              <label className="text-[11px] font-bold text-muted-foreground mb-1 block">Reward details</label>
+              <input className="w-full bg-muted border border-border rounded-xl px-3 py-2.5 text-foreground text-sm outline-none"
+                placeholder="Who wins and what they receive" value={chForm.prize_description} onChange={e => setChForm(p => ({ ...p, prize_description: e.target.value }))} />
+            </div>
+          </div>
+          <div className="rounded-xl bg-primary/5 border border-primary/15 p-3">
+            <p className="text-[11px] text-muted-foreground leading-relaxed">Tip: Build a fair competition with clear rules, a fixed deadline, measurable scoring and a reward that can be delivered. Never promise guaranteed trading profits.</p>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
@@ -638,9 +674,12 @@ export default function AdminTradingChallenge() {
           {/* Tasks management */}
           <div className="bg-card border border-border rounded-2xl p-4">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="font-bold text-foreground flex items-center gap-2">
-                <Star className="w-4 h-4 text-primary" /> Questions/Tasks ({tasks.length})
-              </h3>
+              <div>
+                <h3 className="font-bold text-foreground flex items-center gap-2">
+                  <Star className="w-4 h-4 text-primary" /> Competition rounds ({tasks.length})
+                </h3>
+                <p className="text-[10px] text-muted-foreground mt-1">Add questions, chart tasks, risk calculations and proof-based rounds.</p>
+              </div>
               <button onClick={() => setShowNewTask(!showNewTask)}
                 className="flex items-center gap-1 px-3 py-1.5 gradient-pink rounded-xl text-white text-xs font-bold press">
                 <Plus className="w-3.5 h-3.5" /> Add Task
@@ -652,10 +691,16 @@ export default function AdminTradingChallenge() {
                 <select className="w-full bg-muted border border-border rounded-xl px-3 py-2.5 text-foreground text-sm outline-none"
                   value={taskForm.task_type} onChange={e => setTaskForm(p => ({ ...p, task_type: e.target.value }))}>
                   {[
-                    { val: 'quiz', label: '❓ Quiz / Text Answer' },
-                    { val: 'image_upload', label: '📸 Image Upload' },
-                    { val: 'screenshot', label: '📱 Screenshot' },
-                    { val: 'analysis', label: '📊 Chart Analysis' },
+                    { val: 'quiz', label: '❓ Quiz / Written Answer' },
+                    { val: 'analysis', label: '📊 Chart Markup / Analysis' },
+                    { val: 'screenshot', label: '📱 Trading Screenshot' },
+                    { val: 'image_upload', label: '📸 Upload Evidence' },
+                    { val: 'risk_calculation', label: '🛡️ Risk & Lot Calculation' },
+                    { val: 'trade_plan', label: '🎯 Entry / SL / TP Trade Plan' },
+                    { val: 'journal', label: '📓 Trading Journal Review' },
+                    { val: 'market_prediction', label: '🌍 Market Scenario' },
+                    { val: 'backtest', label: '🧪 Backtest Results' },
+                    { val: 'psychology', label: '🧘 Psychology / Discipline' },
                     { val: 'invite', label: '👥 Invite Friends' },
                   ].map(t => <option key={t.val} value={t.val}>{t.label}</option>)}
                 </select>
