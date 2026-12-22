@@ -1,117 +1,33 @@
-// Shared key resolver for all edge functions
-// Handles primary keys + backup key chain + manual assignments
-// + AI routing + usage logging
+// Single-provider AI gateway for VISION AVAX FOREX.
+// All AI features use one administrator-managed Google Gemini API key.
+// The key is read only by Supabase Edge Functions and never sent to browsers.
 
 export interface KeyEntry {
   id: string;
   key: string;
-  provider: string;
+  provider: 'gemini';
   label: string;
 }
 
-export interface BackupKey {
-  id: string;
-  label: string;
-  provider: string;
-  task_type: 'image' | 'text';
-  key: string;
-  created_at?: string;
-}
-
-/**
- * Detect which provider a key likely belongs to based on prefix.
- */
 export function detectKeyProvider(key: string): string {
-  const k = (key || '').trim();
-
-  if (k.startsWith('sk-or-v1-')) {
-    return 'OpenRouter';
-  }
-
-  if (k.startsWith('gsk_')) {
-    return 'Groq';
-  }
-
-  if (
-    k.startsWith('sk-proj-') ||
-    (k.startsWith('sk-') && !k.startsWith('sk-or-'))
-  ) {
-    return 'OpenAI';
-  }
-
-  if (k.startsWith('AQ.') || k.startsWith('AIza')) {
-    return 'Google AI Studio';
-  }
-
-  if (k.startsWith('sk_')) {
-    return 'ElevenLabs';
-  }
-
+  const value = (key || '').trim();
+  if (value.startsWith('AIza') || value.startsWith('AQ.')) return 'Google AI Studio';
+  if (value.startsWith('sk-or-v1-')) return 'OpenRouter (legacy)';
+  if (value.startsWith('gsk_')) return 'Groq (legacy)';
   return 'unknown provider';
 }
 
-/**
- * Validate that a key format matches the intended provider.
- *
- * Returns:
- *   null  -> valid
- *   string -> error message
- */
-export function validateKeyForProvider(
-  key: string,
-  provider: string
-): string | null {
-  const k = (key || '').trim();
-
-  if (!k || k.length < 10) {
-    return 'Key is too short (minimum 10 characters)';
+export function validateKeyForProvider(key: string, provider: string): string | null {
+  const value = (key || '').trim();
+  if (provider.toLowerCase() !== 'gemini') {
+    return 'VISION AVAX FOREX now accepts one provider only: Google Gemini API.';
   }
-
-  const normalizedProvider = (provider || '').toLowerCase();
-
-  if (!['openrouter', 'groq', 'gemini'].includes(normalizedProvider)) {
-    return `Unsupported AI provider "${provider}". Use Gemini, Groq or OpenRouter.`;
+  if (value.length < 20 || (!value.startsWith('AIza') && !value.startsWith('AQ.'))) {
+    return 'Invalid Gemini API key. Google AI Studio keys normally start with AIza or AQ.';
   }
-
-  if (normalizedProvider === 'openrouter') {
-    if (!k.startsWith('sk-or-v1-')) {
-      const detected = detectKeyProvider(k);
-
-      return (
-        `Wrong key format for OpenRouter. ` +
-        `OpenRouter keys must start with "sk-or-v1-". ` +
-        `This key appears to be from ${detected}. ` +
-        `Get your key from OpenRouter.`
-      );
-    }
-  }
-
-  if (normalizedProvider === 'gemini') {
-    if (!k.startsWith('AIza') && !k.startsWith('AQ.')) {
-      return 'Wrong key format for Gemini. Google AI Studio keys usually start with AIza or AQ.';
-    }
-  }
-
-  if (normalizedProvider === 'groq') {
-    if (!k.startsWith('gsk_')) {
-      const detected = detectKeyProvider(k);
-
-      return (
-        `Wrong key format for Groq. ` +
-        `Groq keys must start with "gsk_". ` +
-        `This key appears to be from ${detected}. ` +
-        `Get your key from the Groq console.`
-      );
-    }
-  }
-
   return null;
 }
 
-/**
- * Fire-and-forget usage logger.
- * Logging failure must never break an AI request.
- */
 export function logUsage(
   supabaseAdmin: any,
   entry: {
@@ -123,430 +39,53 @@ export function logUsage(
     success: boolean;
     latency_ms?: number;
     error_msg?: string;
-  }
+  },
 ): void {
   try {
-    supabaseAdmin
-      .from('api_usage_logs')
-      .insert(entry)
-      .then(() => {})
-      .catch((e: any) => {
-        console.warn(
-          'Usage log skipped:',
-          String(e).slice(0, 120)
-        );
-      });
-  } catch (e) {
-    console.warn(
-      'Usage logger error:',
-      String(e).slice(0, 120)
-    );
+    supabaseAdmin.from('api_usage_logs').insert(entry).then(() => {}).catch((error: any) => {
+      console.warn('AI usage log skipped:', String(error).slice(0, 120));
+    });
+  } catch (error) {
+    console.warn('AI usage logger error:', String(error).slice(0, 120));
   }
 }
 
-/**
- * Resolve ordered list of API keys to try.
- *
- * Priority:
- *
- * 1. Admin-pinned backup
- * 2. Primary DB key
- * 3. Environment variable fallback
- * 4. Remaining backup keys
- *
- * AI routing:
- * apiKeys.ai_routing[featureName]
- *
- * Supported providers:
- * - gemini (Google AI Studio)
- * - groq
- * - openrouter
- */
+/** Return exactly one Gemini key; no provider or backup-key fallback is permitted. */
 export function resolveKeyChain(
   apiKeys: Record<string, any>,
-  taskType: 'image' | 'text',
+  _taskType: 'image' | 'text',
   featureName?: string,
 ): KeyEntry[] {
-  const out: KeyEntry[] = [];
-
-  if (!apiKeys) {
-    return out;
+  const key = String(apiKeys?.gemini || apiKeys?.api_key || '').trim();
+  if (!key) {
+    console.warn(`No Google Gemini API key configured for ${featureName || 'AI'}.`);
+    return [];
   }
-
-  // ─────────────────────────────────────────────────────────────
-  // Backup keys
-  // ─────────────────────────────────────────────────────────────
-
-  const backupKeys: BackupKey[] = Array.isArray(
-    apiKeys.backup_keys
-  )
-    ? apiKeys.backup_keys.filter(
-        (k: any) =>
-          k &&
-          typeof k.key === 'string' &&
-          k.key.trim().length > 10
-      )
-    : [];
-
-  // ─────────────────────────────────────────────────────────────
-  // Admin assignments
-  // ─────────────────────────────────────────────────────────────
-
-  const assignments: Record<string, string> =
-    apiKeys.assignments || {};
-
-  // ─────────────────────────────────────────────────────────────
-  // AI routing
-  // ─────────────────────────────────────────────────────────────
-
-  const aiRouting: Record<string, string> =
-    apiKeys.ai_routing || {};
-
-  const routedProvider =
-    featureName
-      ? String(aiRouting[featureName] || '').toLowerCase()
-      : '';
-
-  // ─────────────────────────────────────────────────────────────
-  // Determine primary provider
-  // ─────────────────────────────────────────────────────────────
-
-  const primaryProvider =
-    ['openrouter', 'groq', 'gemini'].includes(routedProvider)
-      ? routedProvider
-      : taskType === 'image'
-        ? (apiKeys.gemini ? 'gemini' : 'openrouter')
-        : (apiKeys.gemini ? 'gemini' : 'groq');
-
-  // ─────────────────────────────────────────────────────────────
-  // Primary DB key
-  // ─────────────────────────────────────────────────────────────
-
-  const primaryKey = String(
-    apiKeys[primaryProvider] || ''
-  ).trim();
-
-  // ─────────────────────────────────────────────────────────────
-  // Environment fallback key
-  // ─────────────────────────────────────────────────────────────
-
-  const envKey = String(
-    apiKeys[`_env_${primaryProvider}`] || ''
-  ).trim();
-
-  // ─────────────────────────────────────────────────────────────
-  // Admin assignment
-  // ─────────────────────────────────────────────────────────────
-
-  const assignedId =
-    assignments[taskType] || 'primary';
-
-  // ─────────────────────────────────────────────────────────────
-  // Backups belonging to this task type
-  // ─────────────────────────────────────────────────────────────
-
-  const taskBackups = backupKeys.filter(
-    (k) => k.task_type === taskType
-  );
-
-  // ═════════════════════════════════════════════════════════════
-  // 1. ADMIN-PINNED BACKUP
-  // ═════════════════════════════════════════════════════════════
-
-  if (assignedId !== 'primary') {
-    const pinned = taskBackups.find(
-      (k) => k.id === assignedId
-    );
-
-    if (pinned) {
-      const keyTrimmed = pinned.key.trim();
-
-      const pinProvider = (
-        pinned.provider ||
-        primaryProvider
-      ).toLowerCase();
-
-      const formatErr =
-        validateKeyForProvider(
-          keyTrimmed,
-          pinProvider
-        );
-
-      if (formatErr) {
-        console.warn(
-          `resolveKeyChain: skipping pinned key ` +
-          `[${pinned.label}] — ${formatErr}`
-        );
-      } else {
-        out.push({
-          id: pinned.id,
-          key: keyTrimmed,
-          provider: pinProvider,
-          label: pinned.label,
-        });
-      }
-    }
+  const validationError = validateKeyForProvider(key, 'gemini');
+  if (validationError) {
+    console.warn(validationError);
+    return [];
   }
-
-  // ═════════════════════════════════════════════════════════════
-  // 2. PRIMARY DATABASE KEY
-  // ═════════════════════════════════════════════════════════════
-
-  if (
-    primaryKey &&
-    !out.find((e) => e.id === 'primary')
-  ) {
-    const formatErr =
-      validateKeyForProvider(
-        primaryKey,
-        primaryProvider
-      );
-
-    if (formatErr) {
-      console.warn(
-        `resolveKeyChain: primary key format issue — ` +
-        `${formatErr}`
-      );
-    } else {
-      out.push({
-        id: 'primary',
-        key: primaryKey,
-        provider: primaryProvider,
-        label: `Primary ${primaryProvider}`,
-      });
-    }
-  }
-
-  // ═════════════════════════════════════════════════════════════
-  // 3. ENVIRONMENT VARIABLE FALLBACK
-  // ═════════════════════════════════════════════════════════════
-
-  if (
-    envKey &&
-    envKey !== primaryKey &&
-    !out.find((e) => e.key === envKey)
-  ) {
-    const formatErr =
-      validateKeyForProvider(
-        envKey,
-        primaryProvider
-      );
-
-    if (!formatErr) {
-      out.push({
-        id: 'env_fallback',
-        key: envKey,
-        provider: primaryProvider,
-        label: `System Env ${primaryProvider}`,
-      });
-    } else {
-      console.warn(
-        `resolveKeyChain: environment key rejected — ` +
-        `${formatErr}`
-      );
-    }
-  }
-
-  // ═════════════════════════════════════════════════════════════
-  // 4. OTHER CONFIGURED PROVIDERS — automatic cross-provider fallback
-  // ═════════════════════════════════════════════════════════════
-
-  const fallbackProviders =
-    taskType === 'image'
-      ? ['gemini', 'openrouter']
-      : ['gemini', 'groq', 'openrouter'];
-
-  for (const fallbackProvider of fallbackProviders) {
-    if (fallbackProvider === primaryProvider) continue;
-
-    const candidates = [
-      {
-        id: `fallback_${fallbackProvider}`,
-        key: String(apiKeys[fallbackProvider] || '').trim(),
-        label: `Fallback ${fallbackProvider}`,
-      },
-      {
-        id: `env_fallback_${fallbackProvider}`,
-        key: String(apiKeys[`_env_${fallbackProvider}`] || '').trim(),
-        label: `Environment fallback ${fallbackProvider}`,
-      },
-    ];
-
-    for (const candidate of candidates) {
-      if (!candidate.key || out.some((entry) => entry.key === candidate.key)) continue;
-      const formatErr = validateKeyForProvider(candidate.key, fallbackProvider);
-      if (formatErr) continue;
-      out.push({
-        id: candidate.id,
-        key: candidate.key,
-        provider: fallbackProvider,
-        label: candidate.label,
-      });
-    }
-  }
-
-  // ═════════════════════════════════════════════════════════════
-  // 5. REMAINING BACKUP KEYS
-  // ═════════════════════════════════════════════════════════════
-
-  for (const bk of taskBackups) {
-    if (out.find((e) => e.id === bk.id)) {
-      continue;
-    }
-
-    const keyTrimmed = bk.key.trim();
-
-    const bkProvider = (
-      bk.provider ||
-      primaryProvider
-    ).toLowerCase();
-
-    const formatErr =
-      validateKeyForProvider(
-        keyTrimmed,
-        bkProvider
-      );
-
-    if (formatErr) {
-      console.warn(
-        `resolveKeyChain: skipping backup ` +
-        `[${bk.label}] — ${formatErr}`
-      );
-      continue;
-    }
-
-    out.push({
-      id: bk.id,
-      key: keyTrimmed,
-      provider: bkProvider,
-      label: bk.label,
-    });
-  }
-
-  // ═════════════════════════════════════════════════════════════
-  // LOG RESULT
-  // ═════════════════════════════════════════════════════════════
-
-  if (out.length === 0) {
-    console.warn(
-      `resolveKeyChain: NO valid keys found ` +
-      `for task=${taskType} feature=${featureName}. ` +
-      `Make sure a valid Gemini, Groq, or OpenRouter key is configured.`
-    );
-  } else {
-    console.log(
-      `resolveKeyChain: ${out.length} valid key(s) ` +
-      `ready for ${featureName || taskType}: ` +
-      `${out.map((k) => k.label).join(', ')}`
-    );
-  }
-
-  return out;
+  return [{ id: 'gemini-primary', key, provider: 'gemini', label: 'Google Gemini (single key)' }];
 }
 
-/**
- * OpenAI-compatible API base URL.
- */
-export function getApiBaseUrl(
-  provider: string
-): string {
-  const normalizedProvider =
-    (provider || '').toLowerCase();
-
-  if (normalizedProvider === 'groq') {
-    return 'https://api.groq.com/openai/v1';
-  }
-
-  if (normalizedProvider === 'openrouter') {
-    return 'https://openrouter.ai/api/v1';
-  }
-
-  if (normalizedProvider === 'gemini') {
-    return 'https://generativelanguage.googleapis.com/v1beta/openai';
-  }
-
-  // Safe fallback
-  return 'https://openrouter.ai/api/v1';
+export function getApiBaseUrl(_provider: string): string {
+  // Google's OpenAI-compatible endpoint supports the chat-completions payload
+  // used by the website's text and image-analysis Edge Functions.
+  return 'https://generativelanguage.googleapis.com/v1beta/openai';
 }
 
-/**
- * Best text model for each provider.
- *
- * Groq: openai/gpt-oss-20b
- * Gemini: gemini-3.8-flash
- * OpenRouter: openrouter/free
- */
-export function getTextModel(
-  provider: string
-): string {
-  const normalizedProvider =
-    (provider || '').toLowerCase();
-
-  if (normalizedProvider === 'groq') {
-    return 'openai/gpt-oss-20b';
-  }
-
-  if (normalizedProvider === 'gemini') {
-    return 'gemini-3.8-flash';
-  }
-
-  // OpenRouter's free router selects an available free model for each request.
-  return 'openrouter/free';
+export function getTextModel(_provider: string): string {
+  return 'gemini-3.8-flash';
 }
 
-/**
- * Best vision model for each provider.
- *
- * Gemini: gemini-3.8-flash
- * OpenRouter: openrouter/free (vision-capable free model selected dynamically)
- * Groq: legacy vision model; if unavailable, the chain continues to Gemini/OpenRouter
- */
-export function getVisionModel(
-  provider: string
-): string {
-  const normalizedProvider =
-    (provider || '').toLowerCase();
-
-  if (normalizedProvider === 'groq') {
-    return 'meta-llama/llama-4-scout-17b-16e-instruct';
-  }
-
-  if (normalizedProvider === 'gemini') {
-    return 'gemini-3.8-flash';
-  }
-
-  // The free router filters for models that accept image input.
-  return 'openrouter/free';
+export function getVisionModel(_provider: string): string {
+  return 'gemini-3.8-flash';
 }
 
-/**
- * Build standard OpenAI-compatible request headers.
- */
-export function buildHeaders(
-  provider: string,
-  key: string
-): Record<string, string> {
-  const trimmedKey =
-    typeof key === 'string'
-      ? key.trim()
-      : '';
-
-  const normalizedProvider =
-    (provider || '').toLowerCase();
-
-  const headers: Record<string, string> = {
+export function buildHeaders(_provider: string, key: string): Record<string, string> {
+  return {
     'Content-Type': 'application/json',
-    Authorization: `Bearer ${trimmedKey}`,
+    Authorization: `Bearer ${String(key || '').trim()}`,
   };
-
-  // OpenRouter-specific headers
-  if (normalizedProvider === 'openrouter') {
-    headers['HTTP-Referer'] =
-      'https://vision-avax-forex.vercel.app';
-
-    headers['X-Title'] =
-      'VISION AVAX FOREX';
-  }
-
-  return headers;
 }
