@@ -96,8 +96,8 @@ RULES:
       ],
     };
 
-    // ── Shared vision provider chain: Gemini/OpenRouter with automatic fallback ──
-    // Invalid or unsupported keys are skipped; failed providers fall through to the next key.
+    // ── Single Gemini vision key; no provider fallback ──
+    // Only the administrator-configured Gemini key is used.
     const keyChain = resolveKeyChain(apiKeys, 'image', 'analyze-signal');
 
     if (keyChain.length === 0) {
@@ -113,7 +113,7 @@ RULES:
     let usedKeyEntry: typeof keyChain[number] | null = null;
 
     for (const keyEntry of keyChain) {
-      // getVisionModel selects a Gemini or OpenRouter vision-capable model for this provider.
+      // getVisionModel selects the Gemini vision model.
       const model = getVisionModel(keyEntry.provider);
       const apiUrl = `${getApiBaseUrl(keyEntry.provider)}/chat/completions`;
       const keyStart = Date.now();
@@ -184,7 +184,7 @@ RULES:
       return new Response(
         JSON.stringify({
           error:
-            'All configured vision providers failed or reached their limits. Add or verify a Google Gemini or OpenRouter key in Admin → API Keys.',
+            'Gemini analysis failed or reached its quota. Verify the single Google Gemini API key in Admin → API Keys.',
         }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
