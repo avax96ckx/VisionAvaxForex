@@ -424,7 +424,7 @@ Deno.serve(async (req) => {
 
     if (keyChain.length === 0) {
       return new Response(
-        JSON.stringify({ error: 'No working AI provider key is configured. Add a Gemini, Groq, or OpenRouter key in Admin → API Keys.' }),
+        JSON.stringify({ error: 'The unified Google Gemini API key is not configured. Add it in Admin → API Keys.' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
