@@ -179,6 +179,8 @@ function TaskCard({ task, challengeId, userId, existing, onSuccess }: {
       if (aiScore === null) {
         toast.info('Answer saved. Scoring is pending because the AI judge did not return a valid result.');
         onSuccess();
+        setSubmitting(false);
+        setAiScoring(false);
         return;
       }
 
