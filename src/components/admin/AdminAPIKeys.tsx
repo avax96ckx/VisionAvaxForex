@@ -31,41 +31,57 @@ export default function AdminAPIKeys() {
   }, []);
 
   async function testKey(value = apiKey.trim()) {
-    if (!value && !configured) {
-      toast.error('Weka Gemini API key kwanza.');
+    // Test the key directly against Google's Gemini Developer API.
+    // This intentionally bypasses the old hosted avax-ai Edge Function so a
+    // stale Groq deployment cannot intercept or mislabel the Gemini test.
+    const key = value.trim();
+    if (!key) {
+      const message = 'Weka tena Gemini API key ili tuijaribu moja kwa moja. Kwa usalama, key iliyohifadhiwa haisomwi kutoka database kwenda browser.';
+      setTest({ status: 'error', message });
+      toast.error(message);
       return false;
     }
-    if (value && (value.length < 20 || (!value.startsWith('AIza') && !value.startsWith('AQ.')))) {
+    if (key.length < 20 || (!key.startsWith('AIza') && !key.startsWith('AQ.'))) {
       toast.error('Weka Gemini API key sahihi kwanza.');
       return false;
     }
-    setTest({ status: 'testing', message: 'Tunajaribu kuwasiliana na Gemini…' });
+
+    setTest({ status: 'testing', message: 'Tunajaribu kuwasiliana moja kwa moja na Google Gemini…' });
     const started = Date.now();
     try {
-      const { data, error } = await supabase.functions.invoke('avax-ai', {
-        body: {
-          aiId: 'forex_basics',
-          messages: [{ role: 'user', content: 'Reply with exactly: VISION AVAX AI OK' }],
-          _testMode: true,
-          _testProvider: 'gemini',
-          _testKey: value || undefined,
+      const response = await fetch(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': key,
+          },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: 'Reply with exactly: VISION AVAX AI OK' }] }],
+            generationConfig: { maxOutputTokens: 24, temperature: 0 },
+          }),
         },
-      });
-      if (error) {
-        let message = error.message;
-        if (error instanceof FunctionsHttpError) {
-          try { message = (await error.context?.text?.()) || message; } catch {}
-        }
-        throw new Error(message);
+      );
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const apiMessage = payload?.error?.message || JSON.stringify(payload).slice(0, 240);
+        throw new Error(`Google Gemini ${response.status}: ${apiMessage}`);
       }
-      if (!data?.tested || !data?.text) throw new Error(data?.error || 'Gemini haijarudisha jibu.');
+      const text = payload?.candidates?.[0]?.content?.parts
+        ?.map((part: { text?: string }) => part.text || '')
+        .join('')
+        .trim();
+      if (!text) throw new Error('Google Gemini imepokea key lakini haijarudisha jibu la maandishi.');
+
       const latency = Date.now() - started;
-      setTest({ status: 'success', message: 'API key inafanya kazi vizuri. AI imejibu.', latency });
+      setTest({ status: 'success', message: 'Gemini API key ni sahihi. Google Gemini imejibu moja kwa moja.', latency });
       toast.success(`Gemini API imefanikiwa (${latency}ms).`);
       return true;
     } catch (error: any) {
-      setTest({ status: 'error', message: error.message || 'Jaribio limeshindikana.' });
-      toast.error('Gemini test imeshindikana: ' + (error.message || 'Unknown error'));
+      const message = error.message || 'Jaribio la Gemini limeshindikana.';
+      setTest({ status: 'error', message });
+      toast.error('Gemini test imeshindikana: ' + message);
       return false;
     }
   }
