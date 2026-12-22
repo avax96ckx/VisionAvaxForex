@@ -48,11 +48,14 @@ export default function AdminAPIKeys() {
 
     setTest({ status: 'testing', message: 'Tunajaribu kuwasiliana moja kwa moja na Google Gemini…' });
     const started = Date.now();
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 15000);
     try {
       const response = await fetch(
         'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
         {
           method: 'POST',
+          signal: controller.signal,
           headers: {
             'Content-Type': 'application/json',
             'x-goog-api-key': key,
@@ -79,10 +82,14 @@ export default function AdminAPIKeys() {
       toast.success(`Gemini API imefanikiwa (${latency}ms).`);
       return true;
     } catch (error: any) {
-      const message = error.message || 'Jaribio la Gemini limeshindikana.';
+      const message = error?.name === 'AbortError'
+        ? 'Ombi limechukua zaidi ya sekunde 15. Angalia intaneti kisha jaribu tena.'
+        : (error.message || 'Jaribio la Gemini limeshindikana.');
       setTest({ status: 'error', message });
       toast.error('Gemini test imeshindikana: ' + message);
       return false;
+    } finally {
+      window.clearTimeout(timeoutId);
     }
   }
 
