@@ -251,7 +251,6 @@ Deno.serve(async (req) => {
       topicName,
       _testMode,
       _testKey,
-      _testProvider,
       _checkBalance,
     } = body;
 
@@ -276,23 +275,6 @@ Deno.serve(async (req) => {
       }
 
       try {
-        if (provider === 'openrouter') {
-          const res = await fetch('https://openrouter.ai/api/v1/auth/key', {
-            headers: buildHeaders(provider, keyToUse),
-          });
-          const payload = await res.json().catch(() => ({}));
-          if (!res.ok) {
-            return new Response(
-              JSON.stringify({ error: `OpenRouter check failed: ${res.status} — ${JSON.stringify(payload).slice(0, 180)}` }),
-              { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-            );
-          }
-          return new Response(
-            JSON.stringify({ balance: payload?.data || payload, provider, connected: true }),
-            { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-          );
-        }
-
         const started = Date.now();
         const res = await fetch(`${getApiBaseUrl(provider)}/chat/completions`, {
           method: 'POST',
