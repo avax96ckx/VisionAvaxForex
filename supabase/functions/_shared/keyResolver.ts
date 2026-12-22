@@ -69,7 +69,7 @@ export function getApiBaseUrl(_provider: string): string {
 }
 
 export function getTextModel(_provider: string): string {
-  return 'gemini-3.5-flash-lite';
+  return 'gemini-3.8-flash';
 }
 
 export function getVisionModel(_provider: string): string {
