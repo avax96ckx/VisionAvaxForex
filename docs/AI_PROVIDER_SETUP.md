@@ -1,56 +1,43 @@
-# Unified AI Provider Setup
+# Unified AI Provider — Google Gemini only
 
-This project routes its AI features through a shared provider key chain. The browser never calls model providers directly; requests go through the existing Supabase Edge Function endpoints.
+VISION AVAX FOREX uses one AI provider and one administrator-managed API key.
 
-## Supported providers
+## Provider and model
 
-| Provider | Model routing | Best use | Free-tier caveat |
-| --- | --- | --- | --- |
-| Google Gemini API | `gemini-3.8-flash` | Text, chart/image understanding, AVAX AI and support chat | Per-model quotas apply. Google states that free-tier content may be used to improve its products. |
-| Groq | `openai/gpt-oss-20b` | Fast text fallback | Rate limits vary by model and account. |
-| OpenRouter | `openrouter/free` | Dynamic text and vision fallback | The free router chooses from currently available free models. Free usage is rate-limited and availability can change. |
+- Provider: Google Gemini Developer API (Google AI Studio)
+- Model: `gemini-3.8-flash`
+- Capabilities used by this website: text generation and image/chart understanding.
+- Create a key: https://aistudio.google.com/apikey
+- Check live model availability and quota: https://aistudio.google.com/rate-limit
+- Official pricing and Free Tier details: https://ai.google.dev/gemini-api/docs/pricing
 
-No provider offers a guarantee of unlimited, permanently free, zero-downtime API access.
+Google currently lists Gemini 3.8 Flash Standard input and output as free of charge on its Free Tier pricing table. Free access is limited by project/model quotas and may be unavailable to some accounts or projects. It is not unlimited or guaranteed. Google states Free Tier content may be used to improve its products; do not submit confidential or sensitive user data.
 
-## Configure keys
+## Configure
 
-1. Create your own keys from the official provider consoles:
-   - Google AI Studio: https://aistudio.google.com/apikey
-   - Groq: https://console.groq.com/keys
-   - OpenRouter: https://openrouter.ai/keys
-2. Sign in to the website with an administrator account.
-3. Open **Admin → API Keys**.
-4. Add the Gemini key as the preferred text/vision provider; save and use **Test**.
-5. Keep a Groq key available for text fallback and an OpenRouter key for vision/text fallback.
-6. Use **AI Feature Routing → Auto** unless you have a reason to pin one provider.
-7. Run the health check and review the usage log.
+1. Open Google AI Studio and create an API key under a project that has Free Tier access.
+2. In VISION AVAX FOREX, sign in as an administrator.
+3. Open Admin → API Keys / Unified AI Control Center.
+4. Paste the key, select **Test API**, then **Hifadhi**.
+5. The admin panel stores the single key in `site_settings.api_keys.gemini`. It removes legacy Groq/OpenRouter key entries, backup-key lists and per-feature provider routing.
+6. The Supabase Edge Functions read the key server-side. Never put it in a `VITE_*` variable or browser code.
 
-Never paste API keys into chat, source code, screenshots, public GitHub commits, or client-side `VITE_*` variables. The existing admin manager stores provider keys in the protected `site_settings.api_keys` configuration used by the server functions. Confirm that your database Row Level Security rules restrict this configuration to administrators. For a production deployment, prefer server-side environment secrets where the hosting platform supports them:
+## Unified AI features
 
-- `GEMINI_API_KEY`
-- `GROQ_API_KEY`
-- `OPENROUTER_API_KEY`
+The shared Gemini key is used by AVAX AI Hub, Courses AI Mentor, Live Agent, signal/chart image analysis and trading challenge image analysis. Existing feature prompts and feature-specific workflows remain separate; the provider credential and model are shared.
 
-## Automatic fallback behavior
+## Deployment
 
-- Text requests: selected provider first, then other configured Gemini/Groq/OpenRouter keys, then configured backup keys.
-- Image requests: selected provider first, then Gemini/OpenRouter keys and image backup keys. Groq is not used as the automatic image fallback.
-- A failed provider request is logged and the next configured key is tried.
-- Usage logging is best-effort; a logging failure must not break a valid AI response.
-- A request still fails if all configured providers are unavailable, rate-limited, invalid, or not configured.
+The repository change does not automatically deploy Supabase Edge Functions. Deploy the updated functions to the exact Supabase/OnSpace backend project connected to this website, and confirm the deployment target before applying. The frontend admin panel is deployed through the website's normal Vercel/OnSpace pipeline.
 
-## Important deployment note
+## Troubleshooting
 
-The website repository currently points to an OnSpace-hosted backend URL in its environment file. Do not deploy these functions to an unrelated Supabase project. Deploy the updated Edge Functions through the hosting/backend project actually connected to this website, then add the provider keys there. The repository change alone does not deploy backend functions or create provider API keys.
+- `API key not valid`: create a new key in AI Studio and ensure the Generative Language API is enabled for its project.
+- `403 / Free tier unavailable`: Google may not have granted Free Tier access to that account/project.
+- `429 RESOURCE_EXHAUSTED`: model/project quota has been reached; wait for reset and check AI Studio Rate Limits.
+- `404 model not found`: verify the current model name in Google's model documentation and update the shared model constant.
+- Image analysis: image URLs must be accessible to the Edge Function and supported by the endpoint.
 
-## Verification checklist
+## Security
 
-- [ ] Save and test a Gemini key.
-- [ ] Save and test a Groq key.
-- [ ] Save and test an OpenRouter key.
-- [ ] Test AVAX AI Hub and Courses AI Mentor.
-- [ ] Test Live Agent as a normal user and as an administrator.
-- [ ] Test signal screenshot analysis.
-- [ ] Test challenge screenshot comparison with a real challenge containing published result images.
-- [ ] Verify quota exhaustion on one provider falls through to another provider.
-- [ ] Confirm API key rows are only readable/writable by authorized administrators.
+Restrict read/write access to `site_settings.api_keys` to administrators using database Row Level Security. The Edge Functions use the Supabase service role to read the key; do not expose the service role or Gemini key to clients.
