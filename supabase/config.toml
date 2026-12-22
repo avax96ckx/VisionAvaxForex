@@ -1,0 +1,13 @@
+project_id = "nmlqlddyqstvfirjnmlq"
+
+[functions.avax-ai]
+verify_jwt = true
+
+[functions.analyze-signal]
+verify_jwt = true
+
+[functions.analyze-challenge]
+verify_jwt = true
+
+[functions.live-agent]
+verify_jwt = true
