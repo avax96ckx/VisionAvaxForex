@@ -8,7 +8,6 @@ export function installMediaOptimizations() {
         entries.forEach(entry => {
           if (entry.isIntersecting) {
             const img = entry.target as HTMLImageElement;
-            img.classList.add('vaf-image-visible');
             imageObserver?.unobserve(img);
           }
         });
