@@ -6,6 +6,7 @@ import {
   UserX, Eye, MessageCircle, MoreVertical, AlertTriangle, Flag, Share2, Mic,
   PhoneCall, Video
 } from 'lucide-react';
+import { getVideoPosterUrl } from '@/lib/mediaOptimization';
 import { supabase, uploadFile, isVIPActive, openWhatsApp, WHATSAPP_NUMBER } from '@/lib/supabase';
 import { playMessageSound } from '@/lib/notificationSound';
 import { useAuth } from '@/contexts/AuthContext';
@@ -130,7 +131,7 @@ function MediaGrid({ files, onRemove }: { files: File[]; onRemove: (i: number) =
         const isVideo = f.type.startsWith('video');
         return (
           <div key={i} className="relative rounded-xl overflow-hidden bg-muted" style={{ aspectRatio: '1' }}>
-            {isVideo ? <video src={url} className="w-full h-full object-cover" /> : <img src={url} alt="" className="w-full h-full object-cover" />}
+            {isVideo ? <video src={url} poster={getVideoPosterUrl(url)} preload="none" className="w-full h-full object-cover" /> : <img src={url} alt="" className="w-full h-full object-cover" />}
             <button onClick={() => onRemove(i)} className="absolute top-1 right-1 w-5 h-5 bg-black/70 rounded-full flex items-center justify-center press"><X className="w-3 h-3 text-white" /></button>
             <div className="absolute bottom-1 left-1 text-[9px] text-white bg-black/50 rounded px-1">{formatBytes(f.size)}</div>
           </div>
