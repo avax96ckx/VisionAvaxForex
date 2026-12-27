@@ -30,7 +30,7 @@ export async function uploadFile(
   file: File,
   onProgress?: (loaded: number, total: number) => void
 ): Promise<string> {
-  let uploadPath = path.replace(/[^\\w.\\-/]/g, '_');
+  let uploadPath = path.replace(/[^\w.\-/]/g, '_');
   let upload = file;
 
   if (file.type.startsWith('image/')) {
