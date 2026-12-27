@@ -1,11 +1,14 @@
-// Service Worker for VISION AVAX FOREX — v4
-// Handles native browser notifications, background push, caching, and click routing.
-
-const CACHE_NAME = 'vaf-sw-v4';
+// VISION AVAX FOREX service worker — notifications + conservative static/media caching.
+const CACHE_NAME = 'vaf-sw-v5';
 const ICON_URL = '/og-image.jpg';
+const MAX_IMAGE_ENTRIES = 80;
 
 self.addEventListener('install', event => {
-  event.waitUntil(self.skipWaiting());
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    try { await cache.add('/'); } catch {}
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', event => {
@@ -13,6 +16,64 @@ self.addEventListener('activate', event => {
     await self.clients.claim();
     const keys = await caches.keys();
     await Promise.all(keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key)));
+  })());
+});
+
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  const publicStorageImage = request.destination === 'image' && url.pathname.includes('/storage/v1/object/public/');
+  if (url.origin !== self.location.origin && !publicStorageImage) return;
+  if (url.origin === self.location.origin &&
+      (url.pathname.startsWith('/rest/') || url.pathname.startsWith('/auth/') || url.pathname.startsWith('/storage/'))) return;
+
+  if (request.mode === 'navigate') {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      try {
+        const response = await fetch(request);
+        if (response.ok) await cache.put('/', response.clone());
+        return response;
+      } catch {
+        return (await cache.match(request)) || (await cache.match('/')) || Response.error();
+      }
+    })());
+    return;
+  }
+
+  const isImage = request.destination === 'image';
+  const isStatic = ['script', 'style', 'font'].includes(request.destination) ||
+    /\.(?:js|css|woff2?)$/i.test(url.pathname);
+  if (!isImage && !isStatic) return;
+
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const cached = await cache.match(request);
+    if (cached) {
+      if (isImage) {
+        event.waitUntil(fetch(request).then(async response => {
+          if (response.ok) {
+            await cache.put(request, response.clone());
+            const keys = await cache.keys();
+            const images = keys.filter(key => key.destination === 'image');
+            if (images.length > MAX_IMAGE_ENTRIES) {
+              await Promise.all(images.slice(0, images.length - MAX_IMAGE_ENTRIES).map(key => cache.delete(key)));
+            }
+          }
+        }).catch(() => {}));
+      }
+      return cached;
+    }
+    try {
+      const response = await fetch(request);
+      if ((response.ok || response.type === 'opaque') && (isStatic || isImage)) {
+        await cache.put(request, response.clone());
+      }
+      return response;
+    } catch {
+      return cached || Response.error();
+    }
   })());
 });
 
@@ -44,24 +105,16 @@ self.addEventListener('notificationclick', event => {
 
 self.addEventListener('push', event => {
   let data = {};
-  try {
-    data = event.data ? event.data.json() : {};
-  } catch {
-    data = { body: event.data?.text() || '' };
-  }
+  try { data = event.data ? event.data.json() : {}; }
+  catch { data = { body: event.data?.text() || '' }; }
   const notification = data.notification || {};
   const title = data.title || notification.title || 'VISION AVAX FOREX';
   const body = data.body || notification.body || '';
   const icon = data.icon || notification.icon || ICON_URL;
   const url = data.url || data.data?.url || '/';
   event.waitUntil(self.registration.showNotification(title, {
-    body,
-    icon,
-    badge: '/favicon.ico',
-    tag: data.tag || 'push_' + Date.now(),
-    data: { url },
-    vibrate: [200, 100, 200],
-    requireInteraction: false,
+    body, icon, badge: '/favicon.ico', tag: data.tag || 'push_' + Date.now(),
+    data: { url }, vibrate: [200, 100, 200], requireInteraction: false,
   }));
 });
 

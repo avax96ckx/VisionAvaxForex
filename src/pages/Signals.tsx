@@ -100,39 +100,79 @@ export default function Signals() {
   const [viewImage, setViewImage] = useState<{ url: string; title: string } | null>(null);
   const hasVIP = isAdmin || (profile ? isVIPActive(profile) : false);
   const prevSignalCount = useRef(0);
+  const knownSignalIds = useRef<Set<string>>(new Set());
+  const [hasMore, setHasMore] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const PAGE_SIZE = 12;
 
   useEffect(() => {
+    let alive = true;
     supabase.from('signals').select('*')
       .order('is_pinned', { ascending: false })
       .order('created_at', { ascending: false })
+      .range(0, PAGE_SIZE - 1)
       .then(({ data }) => {
-        if (data) { setSignals(data); prevSignalCount.current = data.length; }
+        if (!alive) return;
+        if (data) {
+          setSignals(data);
+          knownSignalIds.current = new Set(data.map(signal => signal.id));
+          prevSignalCount.current = data.filter(signal => signal.status === 'active').length;
+          setHasMore(data.length === PAGE_SIZE);
+        }
         setLoading(false);
       });
 
-    // Poll for new signals — play special alert sound when new signal posted
+    // Poll only the newest page; older pages stay in memory and are not repeatedly downloaded.
     const pollInterval = setInterval(async () => {
+      if (document.visibilityState !== 'visible') return;
       const { data } = await supabase.from('signals').select('*')
         .order('is_pinned', { ascending: false })
-        .order('created_at', { ascending: false });
-      if (data) {
-        const activeCount = data.filter(s => s.status === 'active').length;
-        const prevActiveCount = prevSignalCount.current;
-        if (activeCount > prevActiveCount && prevActiveCount > 0) {
-          playSignalSound();
-          // Browser notification for each new signal
-          const prevIds = signals.map(s => s.id);
-          data.filter(s => s.status === 'active' && !prevIds.includes(s.id)).forEach(s => {
-            notifyNewSignal(s.pair, s.direction, s.type);
-          });
-        }
-        prevSignalCount.current = activeCount;
-        setSignals(data);
+        .order('created_at', { ascending: false })
+        .range(0, PAGE_SIZE - 1);
+      if (!alive || !data) return;
+      const activeCount = data.filter(signal => signal.status === 'active').length;
+      const newlyPublished = data.filter(signal => signal.status === 'active' && !knownSignalIds.current.has(signal.id));
+      if (newlyPublished.length > 0 && prevSignalCount.current > 0) {
+        playSignalSound();
+        newlyPublished.forEach(signal => notifyNewSignal(signal.pair, signal.direction, signal.type));
       }
+      prevSignalCount.current = activeCount;
+      data.forEach(signal => knownSignalIds.current.add(signal.id));
+      setSignals(current => {
+        const merged = new Map(current.map(signal => [signal.id, signal]));
+        data.forEach(signal => merged.set(signal.id, signal));
+        return Array.from(merged.values()).sort((a, b) => {
+          if (a.is_pinned !== b.is_pinned) return a.is_pinned ? -1 : 1;
+          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        });
+      });
     }, 30000);
 
-    return () => clearInterval(pollInterval);
+    return () => { alive = false; clearInterval(pollInterval); };
   }, []);
+
+  async function loadMoreSignals() {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    const from = signals.length;
+    const { data, error } = await supabase.from('signals').select('*')
+      .order('is_pinned', { ascending: false })
+      .order('created_at', { ascending: false })
+      .range(from, from + PAGE_SIZE - 1);
+    if (!error && data) {
+      data.forEach(signal => knownSignalIds.current.add(signal.id));
+      setSignals(current => {
+        const merged = new Map(current.map(signal => [signal.id, signal]));
+        data.forEach(signal => merged.set(signal.id, signal));
+        return Array.from(merged.values()).sort((a, b) => {
+          if (a.is_pinned !== b.is_pinned) return a.is_pinned ? -1 : 1;
+          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        });
+      });
+      setHasMore(data.length === PAGE_SIZE);
+    }
+    setLoadingMore(false);
+  }
 
   const filters: { key: FilterType; label: string; emoji: string }[] = [
     { key: 'active', label: 'Active', emoji: '🟢' },
@@ -241,6 +281,19 @@ export default function Signals() {
               {regular.map(s => renderSignal(s))}
             </>
           )}
+        </div>
+      )}
+
+      {!loading && hasMore && (
+        <div className="px-3 pt-4 pb-6">
+          <button
+            type="button"
+            onClick={loadMoreSignals}
+            disabled={loadingMore}
+            className="w-full rounded-xl border border-primary/30 bg-primary/10 py-3 text-sm font-bold text-primary disabled:opacity-60 press"
+          >
+            {loadingMore ? 'Loading signals…' : 'Load More Signals'}
+          </button>
         </div>
       )}
     </div>
