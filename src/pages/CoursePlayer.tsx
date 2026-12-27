@@ -10,6 +10,7 @@ import { supabase, isVIPActive, WHATSAPP_NUMBER, openWhatsApp } from '@/lib/supa
 import { useAuth } from '@/contexts/AuthContext';
 import { Course, CourseLesson } from '@/types';
 import { toast } from 'sonner';
+import { getVideoPosterUrl } from '@/lib/mediaOptimization';
 
 type Mode = null | 'videos' | 'mentor';
 
@@ -164,7 +165,7 @@ function VideoPlayer({ src, onNext, onPrev, hasNext, hasPrev }: {
 
   return (
     <div ref={containerRef} className="relative bg-black select-none" style={{ cursor: showControls ? 'default' : 'none' }}>
-      <video ref={videoRef} key={src} src={src} className="w-full"
+      <video ref={videoRef} key={src} src={src} poster={getVideoPosterUrl(src)} preload="none" className="w-full"
         style={{ filter: `brightness(${brightness})`, display: 'block', maxHeight: fullscreen ? '100vh' : '45vh', objectFit: 'contain' }}
         onTimeUpdate={onTimeUpdate} onLoadedMetadata={onLoaded}
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
