@@ -5,26 +5,26 @@ import { HelmetProvider } from "react-helmet-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
-import { useEffect, useRef, useState } from "react";
-import Index from "./pages/Index";
-import Auth from "./pages/Auth";
-import Signals from "./pages/Signals";
-import Courses from "./pages/Courses";
-import VIPRoom from "./pages/VIPRoom";
-import Settings from "./pages/Settings";
-import Admin from "./pages/Admin";
-import Messenger from "./pages/Messenger";
-import CoursePlayer from "./pages/CoursePlayer";
-import Profile from "./pages/Profile";
-import SignalDetail from "./pages/SignalDetail";
-import TradingChallenge from "./pages/TradingChallenge";
-import AVAXAIHub from "./pages/AVAXAIHub";
-import SmartMarket from "./pages/SmartMarket";
-import TradingJournal from "./pages/TradingJournal";
-import Economic from './pages/Economic';
-import CoursesAIMentor from './pages/CoursesAIMentor';
-import NotFound from './pages/NotFound';
-import Notifications from './pages/Notifications';
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+const Index = lazy(() => import("./pages/Index"));
+const Auth = lazy(() => import("./pages/Auth"));
+const Signals = lazy(() => import("./pages/Signals"));
+const Courses = lazy(() => import("./pages/Courses"));
+const VIPRoom = lazy(() => import("./pages/VIPRoom"));
+const Settings = lazy(() => import("./pages/Settings"));
+const Admin = lazy(() => import("./pages/Admin"));
+const Messenger = lazy(() => import("./pages/Messenger"));
+const CoursePlayer = lazy(() => import("./pages/CoursePlayer"));
+const Profile = lazy(() => import("./pages/Profile"));
+const SignalDetail = lazy(() => import("./pages/SignalDetail"));
+const TradingChallenge = lazy(() => import("./pages/TradingChallenge"));
+const AVAXAIHub = lazy(() => import("./pages/AVAXAIHub"));
+const SmartMarket = lazy(() => import("./pages/SmartMarket"));
+const TradingJournal = lazy(() => import("./pages/TradingJournal"));
+const Economic = lazy(() => import("./pages/Economic"));
+const CoursesAIMentor = lazy(() => import("./pages/CoursesAIMentor"));
+const NotFound = lazy(() => import("./pages/NotFound"));
+const Notifications = lazy(() => import("./pages/Notifications"));
 import Header from "@/components/layout/Header";
 import BottomNav from "@/components/layout/BottomNav";
 import WhatsAppButton from "@/components/layout/WhatsAppButton";
@@ -35,7 +35,31 @@ import { showBrowserNotification, shouldShowPermissionBanner } from "@/lib/brows
 import { playNotificationSound, playMessageSound, playVIPRoomSound, playSignalSound } from "@/lib/notificationSound";
 import NotificationPermissionBanner from "@/components/features/NotificationPermissionBanner";
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 60_000,
+      gcTime: 5 * 60_000,
+      retry: 1,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: true,
+    },
+  },
+});
+
+function PageLoader() {
+  return (
+    <main className="min-h-[60vh] px-3 pt-24 pb-24 space-y-3" aria-label="Loading page">
+      <div className="skeleton h-8 w-2/5 rounded-xl" />
+      <div className="skeleton h-4 w-3/5 rounded-lg" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3">
+        {Array.from({ length: 4 }).map((_, index) => (
+          <div key={index} className="skeleton h-28 rounded-2xl" />
+        ))}
+      </div>
+    </main>
+  );
+}
 
 // ── Global background polling for notifications, signals, messages ──
 function BackgroundPoller() {
