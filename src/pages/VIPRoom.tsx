@@ -5,6 +5,7 @@ import {
   Settings, Camera, Share2, Flag, Users, Video
 } from 'lucide-react';
 import { useCreateMeeting, MeetingJoinButton } from '@/components/features/MeetingRoom';
+import { getVideoPosterUrl } from '@/lib/mediaOptimization';
 import { supabase, uploadFile, isVIPActive } from '@/lib/supabase';
 import { playVIPRoomSound } from '@/lib/notificationSound';
 import { notifyVIPRoomMessage } from '@/lib/browserNotifications';
@@ -1133,7 +1134,7 @@ export default function VIPRoom() {
                 const isVid = f.type.startsWith('video');
                 return (
                   <div key={i} className="relative rounded-xl overflow-hidden bg-muted" style={{ aspectRatio: '1' }}>
-                    {isVid ? <video src={url} className="w-full h-full object-cover" /> : <img src={url} alt="" className="w-full h-full object-cover" />}
+                    {isVid ? <video src={url} poster={getVideoPosterUrl(url)} preload="none" className="w-full h-full object-cover" /> : <img src={url} alt="" className="w-full h-full object-cover" />}
                     <button onClick={() => setSelectedFiles(prev => prev.filter((_, idx) => idx !== i))} className="absolute top-1 right-1 w-5 h-5 bg-black/70 rounded-full flex items-center justify-center">
                       <X className="w-3 h-3 text-white" />
                     </button>
