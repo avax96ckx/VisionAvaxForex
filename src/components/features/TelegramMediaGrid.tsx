@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Play } from 'lucide-react';
+import { getVideoPosterUrl } from '@/lib/mediaOptimization';
 
 interface MediaItem {
   url: string;
@@ -26,7 +27,7 @@ function MediaThumb({ item, style, onClick }: { item: MediaItem; style?: React.C
     >
       {isVideo ? (
         <>
-          <video src={item.url} className="w-full h-full object-cover" muted playsInline preload="metadata" />
+          <video src={item.url} className="w-full h-full object-cover" muted playsInline preload="none" poster={getVideoPosterUrl(item.url)} />
           <div className="absolute inset-0 flex items-center justify-center bg-black/20">
             <div className="w-10 h-10 rounded-full bg-black/60 flex items-center justify-center shadow-lg">
               <Play className="w-5 h-5 text-white fill-white ml-0.5" />
