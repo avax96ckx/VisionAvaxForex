@@ -45,6 +45,19 @@ export async function prepareImageForUpload(file: File, path: string): Promise<{
         if (smallerBlob && smallerBlob.type === 'image/webp') blob = smallerBlob;
       }
     }
+    if (blob.size > 150 * 1024 && width > 480) {
+      const compactCanvas = document.createElement('canvas');
+      compactCanvas.width = 480;
+      compactCanvas.height = Math.max(1, Math.round(height * (480 / width)));
+      const compactContext = compactCanvas.getContext('2d');
+      if (compactContext) {
+        const source = await createImageBitmap(blob);
+        compactContext.drawImage(source, 0, 0, compactCanvas.width, compactCanvas.height);
+        source.close();
+        const compactBlob = await new Promise<Blob | null>(resolve => compactCanvas.toBlob(resolve, 'image/webp', 0.58));
+        if (compactBlob && compactBlob.type === 'image/webp') blob = compactBlob;
+      }
+    }
 
     const optimizedName = file.name.replace(/\.[^.]+$/, '') + '.webp';
     const optimizedFile = new File([blob], optimizedName, {
