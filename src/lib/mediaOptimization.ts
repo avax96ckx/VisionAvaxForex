@@ -21,8 +21,30 @@ export async function prepareImageForUpload(file: File, path: string): Promise<{
     context.drawImage(bitmap, 0, 0, width, height);
     bitmap.close();
 
-    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/webp', 0.75));
+    // Start at the requested 0.75 quality, then reduce only if needed to
+    // approach the 150 KB mobile-friendly target.
+    let blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/webp', 0.75));
     if (!blob || blob.type !== 'image/webp') return { file, path };
+    if (blob.size > 150 * 1024) {
+      for (const quality of [0.68, 0.62, 0.56]) {
+        const candidate = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/webp', quality));
+        if (candidate && candidate.type === 'image/webp') blob = candidate;
+        if (blob.size <= 150 * 1024) break;
+      }
+    }
+    if (blob.size > 150 * 1024 && width > 640) {
+      const smallerCanvas = document.createElement('canvas');
+      smallerCanvas.width = 640;
+      smallerCanvas.height = Math.max(1, Math.round(height * (640 / width)));
+      const smallerContext = smallerCanvas.getContext('2d');
+      if (smallerContext) {
+        const source = await createImageBitmap(blob);
+        smallerContext.drawImage(source, 0, 0, smallerCanvas.width, smallerCanvas.height);
+        source.close();
+        const smallerBlob = await new Promise<Blob | null>(resolve => smallerCanvas.toBlob(resolve, 'image/webp', 0.68));
+        if (smallerBlob && smallerBlob.type === 'image/webp') blob = smallerBlob;
+      }
+    }
 
     const optimizedName = file.name.replace(/\.[^.]+$/, '') + '.webp';
     const optimizedFile = new File([blob], optimizedName, {
