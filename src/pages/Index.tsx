@@ -34,7 +34,7 @@ export default function Index() {
     Promise.all([
       supabase.from('signals').select('*').eq('status', 'active').order('is_pinned', { ascending: false }).limit(3),
       supabase.from('courses').select('*').eq('is_published', true).order('order_index').limit(4),
-      supabase.from('testimonials').select('*').eq('is_published', true).order('order_index'),
+      supabase.from('testimonials').select('*').eq('is_published', true).order('order_index').limit(6),
       supabase.from('site_settings').select('*').eq('id', 'main').single(),
     ]).then(([s, c, t, st]) => {
       if (s.data) setSignals(s.data);
@@ -114,7 +114,7 @@ export default function Index() {
 
     hero: (
       <section key="hero" className="relative mx-3 mt-1 mb-5 rounded-3xl overflow-hidden" style={{ minHeight: 220 }}>
-        <img src={settings?.hero_banner_url || heroBanner} alt="hero" className="w-full h-56 object-cover" loading="eager" />
+        <img src={settings?.hero_banner_url || heroBanner} alt="hero" className="w-full h-56 object-cover" loading="eager" decoding="async" fetchPriority="high" />
         <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/50 to-black/5" />
         <div className="absolute bottom-0 left-0 right-0 p-5">
           <div className="flex items-center gap-2 mb-2">
