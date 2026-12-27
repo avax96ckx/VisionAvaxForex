@@ -46,7 +46,7 @@ export function installMediaOptimizations() {
   };
 
   const prepareVideo = (video: HTMLVideoElement) => {
-    if (!video.hasAttribute('preload')) video.preload = video.autoplay ? 'auto' : 'metadata';
+    if (video.paused) video.preload = 'metadata';
     if (!video.hasAttribute('poster')) video.poster = '/placeholder.svg';
     video.setAttribute('playsinline', '');
     if (!observedVideos.has(video)) {
