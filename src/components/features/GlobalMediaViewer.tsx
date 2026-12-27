@@ -1,3 +1,4 @@
+import { getVideoPosterUrl } from '@/lib/mediaOptimization';
 import { useState, useEffect, useRef } from 'react';
 import { X, ChevronLeft, ChevronRight, Download, ZoomIn, ZoomOut } from 'lucide-react';
 
@@ -193,6 +194,8 @@ export default function GlobalMediaViewer({ items, initialIndex = 0, onClose }: 
             src={item.url}
             controls
             autoPlay
+            preload="none"
+            poster={getVideoPosterUrl(item.url)}
             className="max-w-full max-h-full"
             style={{ maxHeight: 'calc(100vh - 140px)' }}
           />
@@ -251,7 +254,7 @@ export default function GlobalMediaViewer({ items, initialIndex = 0, onClose }: 
               className={`flex-shrink-0 w-10 h-10 rounded-lg overflow-hidden border-2 transition-all press ${i === current ? 'border-white' : 'border-transparent opacity-50'}`}
             >
               {it.type === 'video'
-                ? <video src={it.url} className="w-full h-full object-cover" muted />
+                ? <video src={it.url} className="w-full h-full object-cover" muted preload="none" poster={getVideoPosterUrl(it.url)} />
                 : <img src={it.url} alt="" className="w-full h-full object-cover" />
               }
             </button>

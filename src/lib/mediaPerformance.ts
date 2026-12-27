@@ -19,7 +19,7 @@ export function installMediaOptimizations() {
         entries.forEach(entry => {
           const video = entry.target as HTMLVideoElement;
           if (entry.isIntersecting) {
-            if (video.paused && !video.autoplay) video.preload = 'metadata';
+            if (video.paused && !video.hasAttribute('preload')) video.preload = 'none';
           } else {
             if (!video.paused) video.pause();
             video.preload = 'none';
@@ -46,7 +46,7 @@ export function installMediaOptimizations() {
   };
 
   const prepareVideo = (video: HTMLVideoElement) => {
-    if (video.paused) video.preload = 'metadata';
+    if (video.paused && !video.hasAttribute('preload')) video.preload = 'none';
     if (!video.hasAttribute('poster')) video.poster = '/placeholder.svg';
     video.setAttribute('playsinline', '');
     if (!observedVideos.has(video)) {

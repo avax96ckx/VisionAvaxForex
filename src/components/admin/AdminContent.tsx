@@ -3,7 +3,7 @@ import {
   Upload, Image, FileText, Globe, Plus, Trash2, Edit2, Save,
   Video, File, GripVertical, ChevronDown, ChevronUp, Check, X, Loader2
 } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { supabase, uploadFileWithProgress as uploadStorageFileWithProgress } from '@/lib/supabase';
 import { Course, SiteSettings } from '@/types';
 import { toast } from 'sonner';
 
@@ -41,60 +41,15 @@ function UploadProgressBar({ progress, total, label }: { progress: number; total
   );
 }
 
-// Upload with real XHR progress — works for files of ANY size
-// Supabase Storage requires: POST /storage/v1/object/{bucket}/{path} with FormData OR raw body
+// Shared upload pipeline: compresses static images, adds video posters,
+// sets one-year cache headers and preserves real XHR progress for large files.
 async function uploadWithProgress(
   bucket: string,
   filePath: string,
   file: File,
   onProgress: (loaded: number, total: number) => void
 ): Promise<string> {
-  const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-  const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
-
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-
-    xhr.upload.addEventListener('progress', (e) => {
-      if (e.lengthComputable) onProgress(e.loaded, e.total);
-    });
-
-    xhr.addEventListener('load', () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        // Build public URL — filePath may contain special chars, encode properly
-        const encodedPath = filePath.split('/').map(encodeURIComponent).join('/');
-        const publicUrl = `${supabaseUrl}/storage/v1/object/public/${bucket}/${encodedPath}`;
-        onProgress(file.size, file.size);
-        resolve(publicUrl);
-      } else {
-        // Try to extract useful error from response
-        let errMsg = `Upload failed (${xhr.status})`;
-        try {
-          const parsed = JSON.parse(xhr.responseText);
-          errMsg += `: ${parsed.error || parsed.message || xhr.responseText}`;
-        } catch {
-          errMsg += `: ${xhr.responseText.slice(0, 200)}`;
-        }
-        reject(new Error(errMsg));
-      }
-    });
-
-    xhr.addEventListener('error', () => reject(new Error('Network error — check your connection')));
-    xhr.addEventListener('abort', () => reject(new Error('Upload cancelled')));
-
-    // Supabase Storage REST API: POST to create, PUT to update
-    // Encode each path segment but keep slashes
-    const encodedPath = filePath.split('/').map(encodeURIComponent).join('/');
-    const url = `${supabaseUrl}/storage/v1/object/${bucket}/${encodedPath}`;
-    xhr.open('POST', url);
-    xhr.setRequestHeader('Authorization', `Bearer ${supabaseKey}`);
-    xhr.setRequestHeader('x-upsert', 'true'); // overwrite if exists
-    // IMPORTANT: Set Content-Type explicitly to the file's MIME type.
-    // Without this, large video files (20MB+) fail after reaching 100%
-    // because Supabase Storage can't determine the content type for big uploads.
-    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
-    xhr.send(file);
-  });
+  return uploadStorageFileWithProgress(bucket, filePath, file, onProgress);
 }
 
 export default function AdminContent() {
