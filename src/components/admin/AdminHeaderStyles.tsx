@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Save, Layout, Eye, RefreshCw, Smartphone, Upload, Image, Loader2 } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { supabase, uploadFile } from '@/lib/supabase';
 import { toast } from 'sonner';
 
 // ── Modern Header Style Presets ──
@@ -212,25 +212,17 @@ export default function AdminHeaderStyles() {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploadingLogo(true);
-    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-    const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
-    const path = `logo_${Date.now()}.${file.name.split('.').pop() || 'png'}`;
-    const encodedPath = encodeURIComponent(path);
-    const res = await fetch(`${supabaseUrl}/storage/v1/object/banners/${encodedPath}`, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${anonKey}`, 'Content-Type': file.type || 'image/png', 'x-upsert': 'true' },
-      body: file,
-    });
-    if (res.ok) {
-      const url = `${supabaseUrl}/storage/v1/object/public/banners/${encodedPath}`;
+    try {
+      const url = await uploadFile('banners', `logo_${Date.now()}_${file.name}`, file);
       setLogoUrl(url);
       await supabase.from('site_settings').update({ logo_url: url } as any).eq('id', 'main');
       toast.success('✅ Logo uploaded & saved!');
-    } else {
-      toast.error('Upload failed. Try again.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Upload failed. Try again.');
+    } finally {
+      setUploadingLogo(false);
+      e.target.value = '';
     }
-    setUploadingLogo(false);
-    e.target.value = '';
   }
 
   async function save() {
