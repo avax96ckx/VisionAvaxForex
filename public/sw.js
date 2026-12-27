@@ -23,8 +23,10 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/rest/') || url.pathname.startsWith('/auth/') || url.pathname.startsWith('/storage/')) return;
+  const publicStorageImage = request.destination === 'image' && url.pathname.includes('/storage/v1/object/public/');
+  if (url.origin !== self.location.origin && !publicStorageImage) return;
+  if (url.origin === self.location.origin &&
+      (url.pathname.startsWith('/rest/') || url.pathname.startsWith('/auth/') || url.pathname.startsWith('/storage/'))) return;
 
   if (request.mode === 'navigate') {
     event.respondWith((async () => {
@@ -65,7 +67,7 @@ self.addEventListener('fetch', event => {
     }
     try {
       const response = await fetch(request);
-      if (response.ok && (isStatic || isImage)) {
+      if ((response.ok || response.type === 'opaque') && (isStatic || isImage)) {
         await cache.put(request, response.clone());
       }
       return response;
