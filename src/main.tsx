@@ -1,7 +1,9 @@
 import { createRoot } from 'react-dom/client'
 import App from './App.tsx'
+import { installMediaOptimizations } from './lib/mediaPerformance'
 import './index.css'
 
+installMediaOptimizations();
 createRoot(document.getElementById("root")!).render(<App />);
 
 if ('serviceWorker' in navigator) {
@@ -11,5 +13,3 @@ if ('serviceWorker' in navigator) {
       .catch((err) => console.log('SW registration failed', err));
   });
 }
-
-
