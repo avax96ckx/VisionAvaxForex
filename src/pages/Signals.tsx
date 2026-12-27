@@ -131,10 +131,10 @@ export default function Signals() {
         .range(0, PAGE_SIZE - 1);
       if (!alive || !data) return;
       const activeCount = data.filter(signal => signal.status === 'active').length;
-      if (activeCount > prevSignalCount.current && prevSignalCount.current > 0) {
+      const newlyPublished = data.filter(signal => signal.status === 'active' && !knownSignalIds.current.has(signal.id));
+      if (newlyPublished.length > 0 && prevSignalCount.current > 0) {
         playSignalSound();
-        data.filter(signal => signal.status === 'active' && !knownSignalIds.current.has(signal.id))
-          .forEach(signal => notifyNewSignal(signal.pair, signal.direction, signal.type));
+        newlyPublished.forEach(signal => notifyNewSignal(signal.pair, signal.direction, signal.type));
       }
       prevSignalCount.current = activeCount;
       data.forEach(signal => knownSignalIds.current.add(signal.id));
