@@ -4,6 +4,7 @@ import { supabase, uploadFile } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { AdminStatus as AdminStatusType } from '@/types';
 import { toast } from 'sonner';
+import { getVideoPosterUrl } from '@/lib/mediaOptimization';
 
 export default function AdminStatus() {
   const { isAdmin } = useAuth();
@@ -72,8 +73,9 @@ export default function AdminStatus() {
             className="flex-shrink-0 w-12 h-12 rounded-full ring-2 ring-primary ring-offset-1 ring-offset-background overflow-hidden hover:scale-105 transition-all"
           >
             {s.media_type === 'video' ? (
-              <div className="w-full h-full bg-primary/20 flex items-center justify-center">
-                <Play className="w-4 h-4 text-primary fill-primary" />
+              <div className="relative w-full h-full bg-primary/20 flex items-center justify-center overflow-hidden">
+                {getVideoPosterUrl(s.media_url) && <img src={getVideoPosterUrl(s.media_url)} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" />}
+                <Play className="relative z-10 w-4 h-4 text-white fill-white drop-shadow" />
               </div>
             ) : (
               <img src={s.media_url} alt="status" className="w-full h-full object-cover" />
@@ -98,7 +100,7 @@ export default function AdminStatus() {
               </button>
             )}
             {viewing.media_type === 'video' ? (
-              <video src={viewing.media_url} controls autoPlay className="w-full rounded-2xl" />
+              <video src={viewing.media_url} poster={getVideoPosterUrl(viewing.media_url)} preload="none" controls autoPlay className="w-full rounded-2xl" />
             ) : (
               <img src={viewing.media_url} alt="status" className="w-full rounded-2xl" />
             )}
