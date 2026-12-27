@@ -68,7 +68,7 @@ function SingleMedia({ item, onClick, maxWidth }: { item: MediaItem; onClick: ()
         onClick={e => { e.stopPropagation(); onClick(); }}>
         {isVideo ? (
           <>
-            <video src={item.url} className="w-full h-full object-cover" muted playsInline preload="metadata" />
+            <video src={item.url} className="w-full h-full object-cover" muted playsInline preload="none" poster={getVideoPosterUrl(item.url)} />
             <div className="absolute inset-0 flex items-center justify-center bg-black/20">
               <div className="w-12 h-12 rounded-full bg-black/60 flex items-center justify-center shadow-xl">
                 <Play className="w-6 h-6 text-white fill-white ml-0.5" />
